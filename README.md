@@ -81,4 +81,9 @@ python bot_client.py square 8080 --strategy student
 lsof -i :8080 | grep LISTEN | awk '{print $2}' | xargs kill -9
 ```
 
+# Custom README additions
+To compile the C++ file, run:
+```bash
+g++ -O3 -Wall -shared -std=c++17 -fPIC   $(python3 -m pybind11 --includes)   student_agent.cpp   -o student_agent_module$(python3-config --extension-suffix)
+```
 
