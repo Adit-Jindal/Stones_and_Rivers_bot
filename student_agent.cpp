@@ -593,7 +593,7 @@ inline double basic_eval(const Board& board, const std::string& me, int rows, in
 class StudentAgent {
 public:
     explicit StudentAgent(std::string side)
-        : side_(std::move(side)), rd_(), gen_(rd_()), depth_(2) {} // DEPTH TO BE CHANGED
+        : side_(std::move(side)), rd_(), gen_(rd_()), depth_(3) {} // DEPTH TO BE CHANGED
 
     Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
                 float current_player_time, float opponent_time)
@@ -631,7 +631,7 @@ public:
         }
         // maximizing node: sort high->low
         std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b){ return a.sc>b.sc; });
-        // cands.resize(min(cands.size(), 20)); // BEAM WIDTH : PARAMETER TO BE CHANGED
+        cands.resize(std::min(cands.size(), static_cast<size_t>(20))); // BEAM WIDTH : PARAMETER TO BE CHANGED
 
         for (size_t i=0;i<cands.size();++i){
             double val = minimax_ab(cands[i].nb, opp, depth_-1, rows, cols, score_cols, alpha, beta);
@@ -649,7 +649,7 @@ private:
     std::string side_;
     std::random_device rd_;
     std::mt19937 gen_;
-    int depth_ = 2; // DEPTH TO BE CHANGED
+    int depth_ = 3; // DEPTH TO BE CHANGED
 
     std::vector<std::string> board_hist_;
     size_t max_hist_ = 10;
@@ -707,7 +707,7 @@ private:
             return me ? (a.sc>b.sc) : (a.sc<b.sc);
         }); // Requires the convention of negating opponent's values in the evaluation
 
-        // cands.resize(min(cands.size(), 20)); //// POSSIBLE PARAMETER TO TUNE: BEAM WIDTH
+        cands.resize(std::min(cands.size(), static_cast<size_t>(20))); //// POSSIBLE PARAMETER TO TUNE: BEAM WIDTH
 
         if (me){
             double best = -1e18;
