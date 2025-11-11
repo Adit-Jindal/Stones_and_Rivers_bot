@@ -1,0 +1,3 @@
+/home/nareshchand/Stones_and_Rivers_bot/build/CMakeFiles/student_agent_module.dir
+/home/nareshchand/Stones_and_Rivers_bot/build/CMakeFiles/edit_cache.dir
+/home/nareshchand/Stones_and_Rivers_bot/build/CMakeFiles/rebuild_cache.dir

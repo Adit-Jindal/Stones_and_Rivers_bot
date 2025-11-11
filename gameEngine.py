@@ -1,4 +1,5 @@
 import argparse, json, copy, time
+from turtle import circle
 from typing import List, Optional, Dict, Any, Tuple
 
 # Agent factory now expects only (side, strategy)
@@ -54,20 +55,10 @@ def empty_board(rows:int, cols:int) -> List[List[Optional[Piece]]]:
 
 def default_start_board(rows:int, cols:int) -> List[List[Optional[Piece]]]:
     board = empty_board(rows, cols)
-    
-    # Determine piece placement based on board size
-    # Total pieces per player = cols (12, 14, or 16)
-    # Distribute across 2 rows, centered on the board
-    pieces_per_player = cols
-    pieces_per_row = pieces_per_player // 2
-    
-    # Center the pieces horizontally
-    start_col = (cols - pieces_per_row) // 2
-    start_cols = list(range(start_col, start_col + pieces_per_row))
-    
-    top_rows = [3, 4]   # Square pieces (buffer of 3 from top)
-    bot_rows = [rows-5, rows-4]  # Circle pieces (buffer of 4 from bottom)
-    
+    width = min(6, max(2, cols - 6))
+    start_cols = list(range((cols - width)//2, (cols - width)//2 + width))
+    top_rows = [3,4]   # buffer at 0
+    bot_rows = [rows-5, rows-4]  # buffer at rows-1
     for r in top_rows:
         for c in start_cols:
             board[r][c] = Piece("square","stone")
@@ -91,27 +82,9 @@ def save_board_to_file(board, path:str):
 
 # ---------------- Score helpers ----------------
 def score_cols_for(cols:int) -> List[int]:
-    # Scale scoring area width with board size
-    # For 12 cols: 4 scoring cols (1/3)
-    # For 14 cols: 5 scoring cols  
-    # For 16 cols: 6 scoring cols
-    if cols <= 12:
-        w = 4
-    elif cols <= 14:
-        w = 5
-    else:
-        w = 6
+    w=4
     start = max(0, (cols - w)//2)
     return list(range(start, start+w))
-
-def get_win_count(cols:int) -> int:
-    """Get the number of stones needed to win based on board size."""
-    if cols <= 12:
-        return 4
-    elif cols <= 14:
-        return 5
-    else:
-        return 6
 
 def top_score_row() -> int:
     return 2
@@ -325,16 +298,16 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         if piece is None or piece.owner != player: return False, "invalid piece"
         if board[ty][tx] is None:
             board[ty][tx]=piece; board[fy][fx]=None; return True, "moved"
-        pushed = move.get("pushed_to")
-        if not pushed: return False, "destination occupied; pushed_to required"
-        ptx,pty = int(pushed[0]), int(pushed[1])
-        dx = tx - fx; dy = ty - fy
-        if (ptx,pty) != (tx+dx, ty+dy): return False, "invalid pushed_to"
-        if not in_bounds(ptx,pty,rows,cols): return False, "oob"
-        if is_opponent_score_cell(ptx,pty,player,rows,cols,score_cols): return False, "can't push into opponent score"
-        if board[pty][ptx] is not None: return False, "pushed_to not empty"
-        board[pty][ptx] = board[ty][tx]; board[ty][tx] = piece; board[fy][fx] = None
-        return True, "move+push applied"
+        # pushed = move.get("pushed_to")
+        # if not pushed: return False, "destination occupied; pushed_to required"
+        # ptx,pty = int(pushed[0]), int(pushed[1])
+        # dx = tx - fx; dy = ty - fy
+        # if (ptx,pty) != (tx+dx, ty+dy): return False, "invalid pushed_to"
+        # if not in_bounds(ptx,pty,rows,cols): return False, "oob"
+        # if is_opponent_score_cell(ptx,pty,player,rows,cols,score_cols): return False, "can't push into opponent score"
+        # if board[pty][ptx] is not None: return False, "pushed_to not empty"
+        # board[pty][ptx] = board[ty][tx]; board[ty][tx] = piece; board[fy][fx] = None
+        # return True, "move+push applied"
 
     elif action == "push":
         fr = move.get("from"); to = move.get("to"); pushed = move.get("pushed_to")
@@ -458,7 +431,7 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
                         else:
                             # moves to push the stone pieces (can push self and opponent pieces both)
                             px,py = nx+dx, ny+dy
-                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,target.owner,rows,cols,score_cols):
+                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,p.owner,rows,cols,score_cols):
                                 moves.append({"action":"push","from":[x,y],"to":[nx,ny],"pushed_to":[px,py]})
                 # flips
                 for ori in ("horizontal","vertical"):
@@ -481,7 +454,7 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
                         else:
                             # moves to push the stone pieces (can push self and opponent pieces both)
                             px,py = nx+dx, ny+dy
-                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,target.owner,rows,cols,score_cols):
+                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,p.owner,rows,cols,score_cols):
                                 moves.append({"action":"push","from":[x,y],"to":[nx,ny],"pushed_to":[px,py]})
                 # flip to stone side
                 moves.append({"action":"flip","from":[x,y]})
@@ -494,7 +467,6 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
 # ---------------- Win check ----------------
 def check_win(board:List[List[Optional[Piece]]], rows:int, cols:int, score_cols:List[int]) -> Optional[str]:
     top = top_score_row(); bot = bottom_score_row(rows)
-    win_count = get_win_count(cols)  # Dynamic win count based on board size
     ccount=0; scount=0
     for x in score_cols:
         if in_bounds(x, top, rows, cols):
@@ -503,8 +475,8 @@ def check_win(board:List[List[Optional[Piece]]], rows:int, cols:int, score_cols:
         if in_bounds(x, bot, rows, cols):
             q = board[bot][x]
             if q and q.owner=="square" and q.side=="stone": scount+=1
-    if ccount >= win_count: return "circle"
-    if scount >= win_count: return "square"
+    if ccount >= WIN_COUNT: return "circle"
+    if scount >= WIN_COUNT: return "square"
     return None
 
 # ---------------- ASCII for CLI ----------------
@@ -1185,34 +1157,122 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
         print("\nGame ended in a draw.")
     print(f"Final Scores -> Circle: {final_scores['circle']:.1f} | Square: {final_scores['square']:.1f}\n")
 
+# ---------------- Headless simulation runner (no pygame) ----------------
+def run_sim(circle_strategy:str, square_strategy:str, rows:int, cols:int, time_per_player:float):
+    """
+    Run a headless AI-vs-AI match with identical logic to the GUI loop
+    (timers, move application, win/timeout checks) but without any pygame
+    rendering. Returns a detailed result dictionary.
+    """
+    score_cols = score_cols_for(cols)
+    board = default_start_board(rows, cols)
+
+    # Instantiate agents
+    agent_circle = get_agent("circle", circle_strategy)
+    agent_square = get_agent("square", square_strategy)
+
+    timers = {"circle": time_per_player, "square": time_per_player}
+    current = "circle"
+    winner = None
+    turn = 0
+    invalid_moves_circle = 0
+    invalid_moves_square = 0
+    is_timeout = None
+
+    while True:
+        # Timeout checks before turn
+        if timers["circle"] <= 0 and timers["square"] > 0:
+            winner = "square"; is_timeout = circle_strategy; break
+        if timers["square"] <= 0 and timers["circle"] > 0:
+            winner = "circle"; is_timeout = square_strategy; break
+        if timers["circle"] <= 0 and timers["square"] <= 0:
+            winner = None; is_timeout = "both"; break
+
+        # AI turn
+        ai_start = time.time()
+        agent = agent_circle if current == "circle" else agent_square
+        move = agent.choose(board, rows, cols, score_cols, timers[current], timers[opponent(current)])
+        ai_elapsed = time.time() - ai_start
+        timers[current] -= ai_elapsed
+
+        # Post-think timeout
+        if timers[current] <= 0:
+            winner = opponent(current)
+            is_timeout = circle_strategy if current == "circle" else square_strategy
+            break
+
+        if move:
+            ok, _info = validate_and_apply_move(board, move, current, rows, cols, score_cols)
+            if ok:
+                w = check_win(board, rows, cols, score_cols)
+                if w:
+                    winner = w
+                    break
+                current = opponent(current)
+            else:
+                # Invalid move -> pass turn (mirrors GUI's fallback of switching turn)
+                if current == "circle":
+                    invalid_moves_circle += 1
+                else:
+                    invalid_moves_square += 1
+                current = opponent(current)
+        else:
+            # No move -> pass turn
+            current = opponent(current)
+
+        turn += 1
+        if turn > 1000:
+            # Same turn cap as GUI loop
+            break
+
+    final_scores = compute_final_scores(
+        board, winner, rows, cols, score_cols,
+        remaining_times={"circle": timers["circle"], "square": timers["square"]}
+    )
+    
+    # Determine winner strategy name
+    winner_strategy = None
+    if winner == "circle":
+        winner_strategy = circle_strategy
+    elif winner == "square":
+        winner_strategy = square_strategy
+    else:
+        winner_strategy = "draw"
+    
+    result = {
+        "circle": circle_strategy,
+        circle_strategy: round(final_scores["circle"], 1),
+        "square": square_strategy, 
+        square_strategy: round(final_scores["square"], 1),
+        "winner": winner_strategy,
+        "is_timeout": is_timeout,
+        "invalid_moves_circle": invalid_moves_circle,
+        "invalid_moves_square": invalid_moves_square
+    }
+    
+    print(result, flush=True)
+    return result
+
 # ---------------- Entrypoint ----------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["hvh","hvai","aivai"], default="hvai")
-    ap.add_argument("--circle", choices=["random","student","student_cpp"], default="random")
-    ap.add_argument("--square", choices=["random","student","student_cpp"], default="random")
+    ap.add_argument("--circle", choices=["random","student","student_cpp", "aggressive", "neutral", "defensive"], default="random")
+    ap.add_argument("--square", choices=["random","student","student_cpp", "aggressive", "neutral", "defensive"], default="random")
     ap.add_argument("--load", default=None)
     ap.add_argument("--nogui", action="store_true")
     ap.add_argument("--time", type=float, default=1.0, help="Time per player in minutes (default: 1.0)")
-    ap.add_argument("--board-size", choices=["small", "medium", "large"], default="small", 
-                    help="Board size: small (13x12, 12 pieces), medium (15x14, 14 pieces), large (17x16, 16 pieces)")
     args = ap.parse_args()
 
-    # Determine board dimensions based on size
-    if args.board_size == "small":
-        rows, cols = 13, 12  # Current default: 13 rows x 12 cols
-    elif args.board_size == "medium":
-        rows, cols = 15, 14  # Medium: 15 rows x 14 cols
-    elif args.board_size == "large":
-        rows, cols = 17, 16  # Large: 17 rows x 16 cols
-    else:
-        rows = DEFAULT_ROWS; cols = DEFAULT_COLS
+    rows = DEFAULT_ROWS; cols = DEFAULT_COLS
     time_per_player = args.time * 60  # Convert minutes to seconds
 
     if args.nogui:
-        run_cli(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
+        # run_cli(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
+        run_sim(args.circle, args.square, rows, cols, time_per_player)
     else:
         run_gui(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
 
 if __name__=="__main__":
     main()
+
