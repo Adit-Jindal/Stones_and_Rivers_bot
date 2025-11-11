@@ -478,145 +478,44 @@ namespace sim {
 
 // ----------------------------- Evaluation -----------------------------
 //-----------------To be updated -----------------
+// ----------------------------- Evaluation -----------------------------
 namespace eval {
 
-    inline int count_stones_in_scoring_area(const Board& board,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
-        int score_row = (player=="circle" ? util::top_score_row() : util::bottom_score_row(rows));
+    // ==================== Basic Utility Functions ====================
+    
+    /**
+     * @brief Count stones in player's scoring area
+     */
+    inline int count_stones_in_scoring_area(const Board& board, const std::string& player,
+                                             int rows, int cols, const std::vector<int>& score_cols) {
+        int score_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
         int count = 0;
-        for (int x : score_cols){
-            if (!util::in_bounds(x,score_row,rows,cols)) continue;
+        for (int x : score_cols) {
+            if (!util::in_bounds(x, score_row, rows, cols)) continue;
             const Cell& c = board[score_row][x];
-            if (!util::is_empty(c) && util::get_or(c,"owner")==player && util::get_or(c,"side")=="stone") count++;
-        }
-        return count;
-    }
-
-    inline bool river_near_scoring(int rx,int ry, const std::vector<std::pair<int,int>>& scoring_cells){
-        for (auto [sx,sy] : scoring_cells){
-            int man = std::abs(rx - sx) + std::abs(ry - sy);
-            if (man<=3) return true;
-        }
-        return false;
-    }
-
-    inline int count_one_move_stones(const Board& board,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
-        int score_row = (player=="circle" ? util::top_score_row() : util::bottom_score_row(rows));
-        std::vector<std::pair<int,int>> scoring_cells;
-        for (int x : score_cols) if (util::in_bounds(x,score_row,rows,cols)) scoring_cells.emplace_back(x,score_row);
-
-        int count=0;
-        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
-
-        for (int y=0;y<rows;y++){
-            for (int x=0;x<cols;x++){
-                const Cell& p = board[y][x];
-                if (util::is_empty(p) || util::get_or(p,"owner")!=player) continue;
-
-                if (util::get_or(p,"side")=="river"){
-                    // river in or near scoring & adjacent friendly stone
-                    bool adj_friendly_stone=false;
-                    for (auto [dx,dy] : dirs){
-                        int sx=x-dx, sy=y-dy;
-                        if (util::in_bounds(sx,sy,rows,cols)){
-                            const Cell& s = board[sy][sx];
-                            if (!util::is_empty(s) && util::get_or(s,"owner")==player && util::get_or(s,"side")=="stone"){
-                                adj_friendly_stone=true; break;
-                            }
-                        }
-                    }
-                    if (adj_friendly_stone){
-                        if (std::find(scoring_cells.begin(), scoring_cells.end(), std::make_pair(x,y))!=scoring_cells.end()){ // Check river's own pos
-                            count++;
-                        } else if (river_near_scoring(x,y,scoring_cells)) count++;
-                    }
-                    continue;
-                }
-
-                // stone
-                bool counted=false;
-                for (auto [dx,dy] : dirs){
-                    int nx=x+dx, ny=y+dy;
-                    if (util::in_bounds(nx,ny,rows,cols) &&
-                        util::is_empty(board[ny][nx]) &&
-                        std::find(scoring_cells.begin(), scoring_cells.end(), std::make_pair(nx,ny))!=scoring_cells.end()){
-                        count++; counted=true; break;
-                    }
-                }
-                if (counted) continue;
-
-                // simple neighbor river heuristic
-                for (auto [dx,dy] : dirs){
-                    int nx=x+dx, ny=y+dy;
-                    if (!util::in_bounds(nx,ny,rows,cols)) continue;
-                    const Cell& n = board[ny][nx];
-                    if (!util::is_empty(n) && util::get_or(n,"side")=="river"){
-                        if (river_near_scoring(nx,ny,scoring_cells)){ count++; break; }
-                    }
-                }
+            if (!util::is_empty(c) && util::get_or(c, "owner") == player && 
+                util::get_or(c, "side") == "stone") {
+                count++;
             }
         }
         return count;
     }
 
-    inline int rivers_near_scoring(const Board& board,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
-        int score_row = (player=="circle" ? util::top_score_row() : util::bottom_score_row(rows));
-        std::vector<std::pair<int,int>> scoring_cells;
-        for (int x : score_cols) if (util::in_bounds(x,score_row,rows,cols)) scoring_cells.emplace_back(x,score_row);
-
-        int count=0;
-        for (int y=0;y<rows;y++){
-            for (int x=0;x<cols;x++){
-                const Cell& c = board[y][x];
-                if (!util::is_empty(c) && util::get_or(c,"owner")==player && util::get_or(c,"side")=="river"){
-                    if (std::find(scoring_cells.begin(), scoring_cells.end(), std::make_pair(x,y))!=scoring_cells.end()){ // Check river's own pos
-                        count++;
-                    } else if (river_near_scoring(x,y,scoring_cells)){
-                        count++;
-                    }
-                }
-            }
-        }
-        return count;
-    }
-
-    inline double positional(const Board& board,const std::string& player,int rows,int cols,const std::vector<int>& /*score_cols*/){
-        double sc=0.0;
-        int opp_row = (player=="square" ? util::top_score_row() : util::bottom_score_row(rows));
-        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
-        for (int y=0;y<rows;y++){
-            for (int x=0;x<cols;x++){
-                const Cell& c = board[y][x];
-                if (!util::is_empty(c) && util::get_or(c,"owner")==player && util::get_or(c,"side")=="stone"){
-                    int dist = std::abs(opp_row - y);
-                    sc += (rows - dist) * 0.1;
-                    for (auto [dx,dy] : dirs){
-                        int nx=x+dx, ny=y+dy;
-                        if (util::in_bounds(nx,ny,rows,cols) && util::is_empty(board[ny][nx])){
-                            if (std::abs(opp_row - ny) < dist) { sc += 1.0; break; }
-                        }
-                    }
-                }
-            }
-        }
-        return sc;
-    }
-
-    // Mobility = number of legal moves (cheap surrogate).
-    inline int mobility(const Board& board,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
-        return (int)gen::generate_all_moves(board, player, rows, cols, score_cols).size();
-    }
-
-    inline std::string hash_board_simple(const Board& board, const std::string& me){
-        // lightweight hash: only my pieces; encode side and orientation initial
-        std::string s; s.reserve(board.size()*board[0].size());
-        for (const auto& row : board){
-            for (const auto& cell : row){
-                if (util::is_empty(cell) || util::get_or(cell,"owner")!=me) { s.push_back('.'); }
-                else{
-                    char ch = (util::get_or(cell,"side")=="river" ? 'r' : 's');
+    /**
+     * @brief Simple board hash for repetition detection
+     */
+    inline std::string hash_board_simple(const Board& board, const std::string& me) {
+        std::string s;
+        s.reserve(board.size() * board[0].size());
+        for (const auto& row : board) {
+            for (const auto& cell : row) {
+                if (util::is_empty(cell) || util::get_or(cell, "owner") != me) {
+                    s.push_back('.');
+                } else {
+                    char ch = (util::get_or(cell, "side") == "river" ? 'r' : 's');
                     s.push_back(ch);
-                    if (ch=='r'){
-                        s.push_back(util::get_or(cell,"orientation","h")[0]);
+                    if (ch == 'r') {
+                        s.push_back(util::get_or(cell, "orientation", "h")[0]);
                     }
                 }
             }
@@ -624,90 +523,676 @@ namespace eval {
         return s;
     }
 
-    inline double basic_eval(const Board& board, const std::string& me, int rows, int cols, const std::vector<int>& score_cols,
-                            const std::vector<std::string>& board_hist)
-    {
-        std::string opp = util::opponent_of(me);
+    // ==================== Core Heuristic Functions ====================
 
-        // Stage estimation by scored stones
-        int total_scored = count_stones_in_scoring_area(board,"circle",rows,cols,score_cols)
-                        + count_stones_in_scoring_area(board,"square",rows,cols,score_cols);
-
-        double W_SCORING, W_ONEMOVE, W_RIVERS, W_MOB, W_POS;
-        if (total_scored <= 1) { // early
-            W_SCORING=300; W_ONEMOVE=150; W_RIVERS=400; W_MOB=20; W_POS=10;
-        } else if (total_scored < 3) { // mid
-            W_SCORING=10000; W_ONEMOVE=400; W_RIVERS=250; W_MOB=15; W_POS=20;
-        } else { // late
-            W_SCORING=20000; W_ONEMOVE=1000; W_RIVERS=100; W_MOB=5; W_POS=30;
+    /**
+     * @brief Evaluate scoring area control (PRIMARY OBJECTIVE)
+     * Returns raw score based on stones in SA and proximity to winning
+     */
+    inline double eval_scoring_area(const Board& board, const std::string& player,
+                                     int rows, int cols, const std::vector<int>& score_cols) {
+        int score_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        int required_stones = score_cols.size();
+        
+        double score = 0.0;
+        int stones_in_sa = 0;
+        int rivers_in_sa = 0;
+        
+        for (int x : score_cols) {
+            const Cell& c = board[score_row][x];
+            if (!util::is_empty(c) && util::get_or(c, "owner") == player) {
+                if (util::get_or(c, "side") == "stone") {
+                    stones_in_sa++;
+                    score += 100.0;
+                } else {
+                    rivers_in_sa++;
+                    score += 10.0; // River in SA needs flipping
+                }
+            }
         }
+        
+        // Exponential bonus for nearing victory
+        double completion_ratio = (double)stones_in_sa / required_stones;
+        score += completion_ratio * completion_ratio * 500.0;
+        
+        return score;
+    }
 
+    /**
+     * @brief Evaluate proximity to scoring area (1-2 move threats)
+     * Stones that can reach SA in 1-2 moves are critical
+     */
+    inline double eval_scoring_proximity(const Board& board, const std::string& player,
+                                          int rows, int cols, const std::vector<int>& score_cols) {
+        int score_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        std::vector<std::pair<int,int>> sa_cells;
+        for (int x : score_cols) sa_cells.emplace_back(x, score_row);
+        
+        double score = 0.0;
+        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                
+                std::string side = util::get_or(p, "side");
+                
+                // 1-move threats: stones adjacent to empty SA cells
+                if (side == "stone") {
+                    for (auto [dx, dy] : dirs) {
+                        int nx = x + dx, ny = y + dy;
+                        if (util::in_bounds(nx, ny, rows, cols) && util::is_empty(board[ny][nx])) {
+                            if (std::find(sa_cells.begin(), sa_cells.end(), 
+                                         std::make_pair(nx, ny)) != sa_cells.end()) {
+                                score += 200.0; // Immediate scoring threat
+                            }
+                        }
+                    }
+                }
+                
+                // 2-move threats: stones next to rivers leading to SA
+                for (auto [dx, dy] : dirs) {
+                    int rx = x + dx, ry = y + dy;
+                    if (!util::in_bounds(rx, ry, rows, cols)) continue;
+                    const Cell& neighbor = board[ry][rx];
+                    
+                    if (!util::is_empty(neighbor) && util::get_or(neighbor, "side") == "river") {
+                        auto dests = flow::river_path_destinations(board, rx, ry, x, y,
+                                                                   player, rows, cols, score_cols);
+                        for (auto [tx, ty] : dests) {
+                            if (std::find(sa_cells.begin(), sa_cells.end(),
+                                         std::make_pair(tx, ty)) != sa_cells.end()) {
+                                score += 100.0; // 2-move scoring threat
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        
+        return score;
+    }
+
+    /**
+     * @brief Strategic mobility - quality over quantity
+     * Weight moves by strategic value of destination squares
+     */
+    inline double eval_strategic_mobility(const Board& board, const std::string& player,
+                                           int rows, int cols, const std::vector<int>& score_cols) {
+        // Pre-compute square values based on strategic importance
+        std::vector<std::vector<double>> square_value(rows, std::vector<double>(cols, 1.0));
+        
+        int my_sa_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        int opp_sa_row = (player == "circle" ? util::bottom_score_row(rows) : util::top_score_row());
+        
+        // Scoring area squares are most valuable
+        for (int x : score_cols) {
+            square_value[my_sa_row][x] = 100.0;
+        }
+        
+        // Squares adjacent to my SA
+        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        for (int x : score_cols) {
+            for (auto [dx, dy] : dirs) {
+                int nx = x + dx, ny = my_sa_row + dy;
+                if (util::in_bounds(nx, ny, rows, cols)) {
+                    square_value[ny][nx] = std::max(square_value[ny][nx], 20.0);
+                }
+            }
+        }
+        
+        // Central squares (board control)
+        int center_row = rows / 2;
+        for (int x = cols / 3; x < 2 * cols / 3; x++) {
+            for (int y = center_row - 2; y <= center_row + 2; y++) {
+                if (util::in_bounds(x, y, rows, cols)) {
+                    square_value[y][x] = std::max(square_value[y][x], 10.0);
+                }
+            }
+        }
+        
+        // Squares near opponent's SA (blocking potential)
+        for (int x : score_cols) {
+            for (auto [dx, dy] : dirs) {
+                int nx = x + dx, ny = opp_sa_row + dy;
+                if (util::in_bounds(nx, ny, rows, cols)) {
+                    square_value[ny][nx] = std::max(square_value[ny][nx], 15.0);
+                }
+            }
+        }
+        
+        // Calculate weighted mobility
+        double my_mobility = 0.0;
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                
+                // Get all moves from this piece
+                auto moves = gen::get_valid_moves_for_piece(board, x, y, player, rows, cols, score_cols);
+                
+                // Weight each destination by square value
+                std::set<std::pair<int,int>> unique_dests;
+                for (const auto& m : moves) {
+                    if (m.action == "move") {
+                        unique_dests.insert({m.to[0], m.to[1]});
+                    }
+                }
+                
+                for (auto [tx, ty] : unique_dests) {
+                    my_mobility += square_value[ty][tx];
+                }
+            }
+        }
+        
+        return my_mobility;
+    }
+
+    /**
+     * @brief River network quality
+     * Evaluates river positioning, connectivity, and effectiveness
+     */
+    inline double eval_river_network(const Board& board, const std::string& player,
+                                      int rows, int cols, const std::vector<int>& score_cols) {
+        double score = 0.0;
+        int my_sa_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        
+        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                if (util::get_or(p, "side") != "river") continue;
+                
+                double river_score = 0.0;
+                
+                // 1. Proximity to scoring area
+                int dist_to_sa = std::abs(y - my_sa_row);
+                river_score += (rows - dist_to_sa) * 5.0;
+                
+                // 2. Rivers in or adjacent to SA are extremely valuable
+                bool in_sa = false;
+                for (int sx : score_cols) {
+                    if (x == sx && y == my_sa_row) {
+                        river_score += 150.0;
+                        in_sa = true;
+                        break;
+                    }
+                }
+                
+                if (!in_sa) {
+                    for (int sx : score_cols) {
+                        int man_dist = std::abs(x - sx) + std::abs(y - my_sa_row);
+                        if (man_dist <= 2) {
+                            river_score += (3 - man_dist) * 30.0;
+                        }
+                    }
+                }
+                
+                // 3. Count friendly stones adjacent to this river
+                int adj_friendly_stones = 0;
+                for (auto [dx, dy] : dirs) {
+                    int nx = x + dx, ny = y + dy;
+                    if (util::in_bounds(nx, ny, rows, cols)) {
+                        const Cell& neighbor = board[ny][nx];
+                        if (!util::is_empty(neighbor) &&
+                            util::get_or(neighbor, "owner") == player &&
+                            util::get_or(neighbor, "side") == "stone") {
+                            adj_friendly_stones++;
+                        }
+                    }
+                }
+                river_score += adj_friendly_stones * 25.0;
+                
+                // 4. Check if river flows toward SA
+                std::string orientation = util::get_or(p, "orientation", "horizontal");
+                bool flows_toward_sa = false;
+                
+                if (player == "circle") {
+                    // Circle's SA is at top (lower y values)
+                    if (orientation == "vertical") flows_toward_sa = true;
+                } else {
+                    // Square's SA is at bottom (higher y values)
+                    if (orientation == "vertical") flows_toward_sa = true;
+                }
+                
+                if (flows_toward_sa) river_score += 20.0;
+                
+                // 5. Check if river can reach SA
+                auto dests = flow::river_path_destinations(board, x, y, x, y, player, rows, cols, score_cols);
+                for (auto [tx, ty] : dests) {
+                    for (int sx : score_cols) {
+                        if (tx == sx && ty == my_sa_row) {
+                            river_score += 200.0; // Direct path to SA!
+                            break;
+                        }
+                    }
+                }
+                
+                score += river_score;
+            }
+        }
+        
+        return score;
+    }
+
+    /**
+     * @brief Stone positioning relative to opponents
+     * Stones near opponent pieces can use their rivers or push them
+     */
+    inline double eval_stone_opponent_proximity(const Board& board, const std::string& player,
+                                                 int rows, int cols, const std::vector<int>& score_cols) {
+        double score = 0.0;
+        std::string opponent = util::opponent_of(player);
+        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                if (util::get_or(p, "side") != "stone") continue;
+                
+                // Check adjacent cells for opponent pieces
+                for (auto [dx, dy] : dirs) {
+                    int nx = x + dx, ny = y + dy;
+                    if (!util::in_bounds(nx, ny, rows, cols)) continue;
+                    
+                    const Cell& neighbor = board[ny][nx];
+                    if (util::is_empty(neighbor)) continue;
+                    if (util::get_or(neighbor, "owner") != opponent) continue;
+                    
+                    if (util::get_or(neighbor, "side") == "river") {
+                        // My stone next to opponent's river - can use it!
+                        score += 30.0;
+                        
+                        // Even better if river leads toward my SA
+                        auto dests = flow::river_path_destinations(board, nx, ny, x, y,
+                                                                   player, rows, cols, score_cols);
+                        if (!dests.empty()) {
+                            score += 20.0;
+                        }
+                    } else {
+                        // My stone next to opponent's stone - push opportunity
+                        int px = nx + dx, py = ny + dy;
+                        if (util::in_bounds(px, py, rows, cols) && util::is_empty(board[py][px])) {
+                            score += 15.0;
+                        }
+                    }
+                }
+            }
+        }
+        
+        return score;
+    }
+
+    /**
+     * @brief Stone clustering evaluation
+     * Stones next to each other with clear fronts can convert to rivers
+     */
+    inline double eval_stone_clustering(const Board& board, const std::string& player,
+                                         int rows, int cols, const std::vector<int>& score_cols) {
+        double score = 0.0;
+        int my_sa_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        int direction = (player == "circle" ? -1 : 1); // Direction toward SA
+        
+        const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                if (util::get_or(p, "side") != "stone") continue;
+                
+                // Count adjacent friendly stones
+                int adj_stones = 0;
+                for (auto [dx, dy] : dirs) {
+                    int nx = x + dx, ny = y + dy;
+                    if (util::in_bounds(nx, ny, rows, cols)) {
+                        const Cell& neighbor = board[ny][nx];
+                        if (!util::is_empty(neighbor) &&
+                            util::get_or(neighbor, "owner") == player &&
+                            util::get_or(neighbor, "side") == "stone") {
+                            adj_stones++;
+                        }
+                    }
+                }
+                
+                if (adj_stones >= 2) {
+                    // Good cluster - check if front is vacant
+                    int front_y = y + direction;
+                    if (util::in_bounds(x, front_y, rows, cols) && util::is_empty(board[front_y][x])) {
+                        score += 25.0 * adj_stones;
+                        
+                        // Extra bonus if cluster is near SA
+                        int dist_to_sa = std::abs(y - my_sa_row);
+                        if (dist_to_sa <= 3) {
+                            score += 30.0;
+                        }
+                    }
+                }
+                
+                // Horizontal formations (can create river highways)
+                int horizontal_chain = 1;
+                for (int dx = 1; dx < 3; dx++) {
+                    int nx = x + dx;
+                    if (util::in_bounds(nx, y, rows, cols)) {
+                        const Cell& neighbor = board[y][nx];
+                        if (!util::is_empty(neighbor) &&
+                            util::get_or(neighbor, "owner") == player &&
+                            util::get_or(neighbor, "side") == "stone") {
+                            horizontal_chain++;
+                        } else break;
+                    }
+                }
+                
+                if (horizontal_chain >= 2) {
+                    score += 15.0 * horizontal_chain;
+                }
+            }
+        }
+        
+        return score;
+    }
+
+    /**
+     * @brief Distance-based positioning heuristic
+     * Weighted Euclidean distances to strategic points
+     */
+    inline double eval_distance_heuristic(const Board& board, const std::string& player,
+                                           int rows, int cols, const std::vector<int>& score_cols) {
+        double score = 0.0;
+        int my_sa_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        std::string opponent = util::opponent_of(player);
+        
+        // Collect strategic points
+        std::vector<std::pair<int,int>> my_sa_cells;
+        std::vector<std::pair<int,int>> opp_river_cells;
+        
+        for (int x : score_cols) {
+            my_sa_cells.emplace_back(x, my_sa_row);
+        }
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& c = board[y][x];
+                if (!util::is_empty(c) && util::get_or(c, "owner") == opponent &&
+                    util::get_or(c, "side") == "river") {
+                    opp_river_cells.emplace_back(x, y);
+                }
+            }
+        }
+        
+        // Evaluate each of my stones
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
+                if (util::get_or(p, "side") != "stone") continue;
+                
+                // Distance to my SA (minimize)
+                double min_dist_to_sa = std::numeric_limits<double>::infinity();
+                for (auto [sx, sy] : my_sa_cells) {
+                    double dist = std::sqrt((x - sx) * (x - sx) + (y - sy) * (y - sy));
+                    min_dist_to_sa = std::min(min_dist_to_sa, dist);
+                }
+                score += (rows - min_dist_to_sa) * 3.0;
+                
+                // Distance to opponent rivers (minimize - want to use them)
+                if (!opp_river_cells.empty()) {
+                    double min_dist_to_opp_river = std::numeric_limits<double>::infinity();
+                    for (auto [rx, ry] : opp_river_cells) {
+                        double dist = std::sqrt((x - rx) * (x - rx) + (y - ry) * (y - ry));
+                        min_dist_to_opp_river = std::min(min_dist_to_opp_river, dist);
+                    }
+                    if (min_dist_to_opp_river <= 3.0) {
+                        score += (4.0 - min_dist_to_opp_river) * 5.0;
+                    }
+                }
+            }
+        }
+        
+        return score;
+    }
+
+    /**
+     * @brief River flow power analysis
+     * Analyze effectiveness of river flows and reachability
+     */
+    inline double eval_river_flow_power(const Board& board, const std::string& player,
+                                         int rows, int cols, const std::vector<int>& score_cols) {
+        double score = 0.0;
+        int my_sa_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < cols; x++) {
+                const Cell& p = board[y][x];
+                if (util::is_empty(p)) continue;
+                if (util::get_or(p, "side") != "river") continue;
+                
+                std::string owner = util::get_or(p, "owner");
+                bool is_mine = (owner == player);
+                
+                // Simulate a stone using this river
+                auto dests = flow::river_path_destinations(board, x, y, x, y,
+                                                           is_mine ? player : util::opponent_of(player),
+                                                           rows, cols, score_cols);
+                
+                int reachable_squares = dests.size();
+                int sa_reachable = 0;
+                int near_sa_reachable = 0;
+                
+                for (auto [tx, ty] : dests) {
+                    if (is_mine) {
+                        // Can reach my SA?
+                        for (int sx : score_cols) {
+                            if (tx == sx && ty == my_sa_row) {
+                                sa_reachable++;
+                            }
+                        }
+                        
+                        // Near my SA?
+                        for (int sx : score_cols) {
+                            int dist = std::abs(tx - sx) + std::abs(ty - my_sa_row);
+                            if (dist <= 1) near_sa_reachable++;
+                        }
+                    }
+                }
+                
+                if (is_mine) {
+                    score += reachable_squares * 5.0; // Raw mobility
+                    score += sa_reachable * 300.0; // Direct scoring path!
+                    score += near_sa_reachable * 50.0; // Near scoring
+                } else {
+                    // Opponent's river - evaluate if I can use it
+                    score += reachable_squares * 2.0;
+                }
+            }
+        }
+        
+        return score;
+    }
+
+    // ==================== Master Evaluation Function ====================
+
+    /**
+     * @brief Comprehensive evaluation with stage-adaptive weights
+     * This is the main evaluation function used by minimax
+     */
+    inline double comprehensive_eval(const Board& board, const std::string& me,
+                                      int rows, int cols, const std::vector<int>& score_cols,
+                                      const std::vector<std::string>& board_hist) {
+        std::string opp = util::opponent_of(me);
+        
+        // Determine game stage
+        int total_scored = count_stones_in_scoring_area(board, "circle", rows, cols, score_cols)
+                         + count_stones_in_scoring_area(board, "square", rows, cols, score_cols);
+        int required_to_win = score_cols.size();
+        
+        enum Stage { EARLY, MID, LATE, CRITICAL };
+        Stage stage;
+        if (total_scored == 0) {
+            stage = EARLY;
+        } else if (total_scored < required_to_win / 2) {
+            stage = MID;
+        } else if (total_scored < required_to_win - 1) {
+            stage = LATE;
+        } else {
+            stage = CRITICAL;
+        }
+        
+        // Stage-adaptive weights
+        double W_SCORING, W_PROXIMITY, W_MOBILITY, W_RIVERS, W_OPP_PROX, W_CLUSTER, W_DISTANCE, W_FLOW;
+        
+        switch (stage) {
+            case EARLY:
+                W_SCORING = 500;    // Build position
+                W_PROXIMITY = 100;
+                W_MOBILITY = 50;
+                W_RIVERS = 400;     // Rivers crucial early
+                W_OPP_PROX = 30;
+                W_CLUSTER = 60;
+                W_DISTANCE = 20;
+                W_FLOW = 150;
+                break;
+            case MID:
+                W_SCORING = 5000;   // Scoring becomes important
+                W_PROXIMITY = 300;
+                W_MOBILITY = 40;
+                W_RIVERS = 300;
+                W_OPP_PROX = 50;
+                W_CLUSTER = 40;
+                W_DISTANCE = 25;
+                W_FLOW = 120;
+                break;
+            case LATE:
+                W_SCORING = 15000;  // Race to win
+                W_PROXIMITY = 600;
+                W_MOBILITY = 20;
+                W_RIVERS = 150;
+                W_OPP_PROX = 70;
+                W_CLUSTER = 20;
+                W_DISTANCE = 30;
+                W_FLOW = 80;
+                break;
+            case CRITICAL:
+                W_SCORING = 50000;  // Only scoring matters
+                W_PROXIMITY = 1000;
+                W_MOBILITY = 10;
+                W_RIVERS = 50;
+                W_OPP_PROX = 80;
+                W_CLUSTER = 10;
+                W_DISTANCE = 15;
+                W_FLOW = 40;
+                break;
+        }
+        
+        // Calculate components for me
         double my_score =
-            W_SCORING * count_stones_in_scoring_area(board,me,rows,cols,score_cols)
-        + W_ONEMOVE * count_one_move_stones(board,me,rows,cols,score_cols)
-        + W_RIVERS  * rivers_near_scoring(board,me,rows,cols,score_cols)
-        + W_MOB     * mobility(board,me,rows,cols,score_cols)
-        + W_POS     * positional(board,me,rows,cols,score_cols);
-
+            W_SCORING * eval_scoring_area(board, me, rows, cols, score_cols) +
+            W_PROXIMITY * eval_scoring_proximity(board, me, rows, cols, score_cols) +
+            W_MOBILITY * eval_strategic_mobility(board, me, rows, cols, score_cols) +
+            W_RIVERS * eval_river_network(board, me, rows, cols, score_cols) +
+            W_OPP_PROX * eval_stone_opponent_proximity(board, me, rows, cols, score_cols) +
+            W_CLUSTER * eval_stone_clustering(board, me, rows, cols, score_cols) +
+            W_DISTANCE * eval_distance_heuristic(board, me, rows, cols, score_cols) +
+            W_FLOW * eval_river_flow_power(board, me, rows, cols, score_cols);
+        
+        // Calculate components for opponent
         double opp_score =
-            W_SCORING * count_stones_in_scoring_area(board,opp,rows,cols,score_cols)
-        + W_ONEMOVE * count_one_move_stones(board,opp,rows,cols,score_cols)
-        + W_RIVERS  * rivers_near_scoring(board,opp,rows,cols,score_cols)
-        + W_MOB     * mobility(board,opp,rows,cols,score_cols)
-        + W_POS     * positional(board,opp,rows,cols,score_cols);
-
+            W_SCORING * eval_scoring_area(board, opp, rows, cols, score_cols) +
+            W_PROXIMITY * eval_scoring_proximity(board, opp, rows, cols, score_cols) +
+            W_MOBILITY * eval_strategic_mobility(board, opp, rows, cols, score_cols) +
+            W_RIVERS * eval_river_network(board, opp, rows, cols, score_cols) +
+            W_OPP_PROX * eval_stone_opponent_proximity(board, opp, rows, cols, score_cols) +
+            W_CLUSTER * eval_stone_clustering(board, opp, rows, cols, score_cols) +
+            W_DISTANCE * eval_distance_heuristic(board, opp, rows, cols, score_cols) +
+            W_FLOW * eval_river_flow_power(board, opp, rows, cols, score_cols);
+        
+        // Repetition penalty
         double rep_pen = 0.0;
         std::string h = hash_board_simple(board, me);
-        if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) rep_pen = -100.0;
-
+        if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) {
+            rep_pen = -500.0;
+        }
+        
         return (my_score - opp_score) + rep_pen;
     }
 
-    // ===== ADDED FOR LOGGING =====
-    // This function is for the logger. It calls the components of basic_eval.
-    // This *must* be in this file to access the other eval:: functions.
+    /**
+     * @brief Get detailed breakdown of heuristic components
+     * Used for logging and debugging
+     */
     inline std::vector<std::pair<std::string, double>> getHeuristicBreakdown(
-        const Board& board, const std::string& me, int rows, int cols, 
+        const Board& board, const std::string& me, int rows, int cols,
         const std::vector<int>& score_cols, const std::vector<std::string>& board_hist)
     {
         std::string opp = util::opponent_of(me);
-
-        double my_scoring = count_stones_in_scoring_area(board,me,rows,cols,score_cols);
-        double my_onemove = count_one_move_stones(board,me,rows,cols,score_cols);
-        double my_rivers = rivers_near_scoring(board,me,rows,cols,score_cols);
-        double my_mob = mobility(board,me,rows,cols,score_cols);
-        double my_pos = positional(board,me,rows,cols,score_cols);
-
-        double opp_scoring = count_stones_in_scoring_area(board,opp,rows,cols,score_cols);
-        double opp_onemove = count_one_move_stones(board,opp,rows,cols,score_cols);
-        double opp_rivers = rivers_near_scoring(board,opp,rows,cols,score_cols);
-        double opp_mob = mobility(board,opp,rows,cols,score_cols);
-        double opp_pos = positional(board,opp,rows,cols,score_cols);
+        
+        double my_scoring = eval_scoring_area(board, me, rows, cols, score_cols);
+        double my_proximity = eval_scoring_proximity(board, me, rows, cols, score_cols);
+        double my_mobility = eval_strategic_mobility(board, me, rows, cols, score_cols);
+        double my_rivers = eval_river_network(board, me, rows, cols, score_cols);
+        double my_opp_prox = eval_stone_opponent_proximity(board, me, rows, cols, score_cols);
+        double my_cluster = eval_stone_clustering(board, me, rows, cols, score_cols);
+        double my_distance = eval_distance_heuristic(board, me, rows, cols, score_cols);
+        double my_flow = eval_river_flow_power(board, me, rows, cols, score_cols);
+        
+        double opp_scoring = eval_scoring_area(board, opp, rows, cols, score_cols);
+        double opp_proximity = eval_scoring_proximity(board, opp, rows, cols, score_cols);
+        double opp_mobility = eval_strategic_mobility(board, opp, rows, cols, score_cols);
+        double opp_rivers = eval_river_network(board, opp, rows, cols, score_cols);
+        double opp_opp_prox = eval_stone_opponent_proximity(board, opp, rows, cols, score_cols);
+        double opp_cluster = eval_stone_clustering(board, opp, rows, cols, score_cols);
+        double opp_distance = eval_distance_heuristic(board, opp, rows, cols, score_cols);
+        double opp_flow = eval_river_flow_power(board, opp, rows, cols, score_cols);
         
         double rep_pen = 0.0;
         std::string h = hash_board_simple(board, me);
-        if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) rep_pen = -100.0;
+        if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) {
+            rep_pen = -500.0;
+        }
         
-        // Get the final weighted score
-        double total_score = basic_eval(board, me, rows, cols, score_cols, board_hist);
-
+        double total_score = comprehensive_eval(board, me, rows, cols, score_cols, board_hist);
+        
         return {
-            {"my_scoring_stones", my_scoring},
-            {"my_one_move_wins", my_onemove},
-            {"my_rivers_near_score", my_rivers},
-            {"my_mobility", my_mob},
-            {"my_positional", my_pos},
-            {"opp_scoring_stones", -opp_scoring}, // Show opponent scores as negative
-            {"opp_one_move_wins", -opp_onemove},
-            {"opp_rivers_near_score", -opp_rivers},
-            {"opp_mobility", -opp_mob},
-            {"opp_positional", -opp_pos},
+            {"my_scoring_area", my_scoring},
+            {"my_scoring_proximity", my_proximity},
+            {"my_strategic_mobility", my_mobility},
+            {"my_river_network", my_rivers},
+            {"my_opponent_proximity", my_opp_prox},
+            {"my_stone_clustering", my_cluster},
+            {"my_distance_heuristic", my_distance},
+            {"my_river_flow_power", my_flow},
+            {"opp_scoring_area", -opp_scoring},
+            {"opp_scoring_proximity", -opp_proximity},
+            {"opp_strategic_mobility", -opp_mobility},
+            {"opp_river_network", -opp_rivers},
+            {"opp_opponent_proximity", -opp_opp_prox},
+            {"opp_stone_clustering", -opp_cluster},
+            {"opp_distance_heuristic", -opp_distance},
+            {"opp_river_flow_power", -opp_flow},
             {"repetition_penalty", rep_pen},
-            {"Total_Weighted_Score", total_score}
+            {"total_weighted_score", total_score}
         };
-}
+    }
 
-} 
+    // ==================== Backward Compatibility ====================
+    
+    /**
+     * @brief Legacy basic_eval wrapper for compatibility
+     * Redirects to comprehensive_eval
+     */
+    inline double basic_eval(const Board& board, const std::string& me,
+                             int rows, int cols, const std::vector<int>& score_cols,
+                             const std::vector<std::string>& board_hist) {
+        return comprehensive_eval(board, me, rows, cols, score_cols, board_hist);
+    }
+
+} // namespace eval
 
 // ----------------------------- StudentAgent -----------------------------
 /**
@@ -723,218 +1208,218 @@ namespace eval {
  * - Board state history tracking to avoid repetition
  */
 class StudentAgent {
-public:
-    /**
-     * @brief Constructor initializes the agent with player side and search parameters
-     * @param side Player identifier ("circle" or "square")
-     */
-    explicit StudentAgent(std::string side)
-        : side_(std::move(side))
-        , rd_()
-        , gen_(rd_()) // Seed generator immediately with random device
-        , depth_(3)   // Search depth (tunable parameter)
-        , beam_width_(20) // Max moves to consider per node (tunable parameter)
-        , max_history_(10) // Board states to remember
-        , greedy_probability_(0.9) // Chance to use greedy move (tunable parameter)
-        , move_count_(0)
-    {
-        // Configure logger for debugging
-        logger.output_dir = "./minimax_logs/";
-        logger.setTargetMove(5); // Log specific move number for analysis
-    }
-
-    /**
-     * @brief Main decision function - selects best move for current board state
-     * @param board Current game board
-     * @param rows Board height
-     * @param cols Board width
-     * @param score_cols Columns that are part of scoring areas
-     * @param current_player_time Remaining time for current player (unused currently)
-     * @param opponent_time Remaining time for opponent (unused currently)
-     * @return Best move to play
-     */
-    Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
-                float current_player_time, float opponent_time)
-    {
-        // Initialize logging if enabled for this move
-        logger.incrementMoveCount();
-        if (logger.isEnabled()) {
-            std::string board_ascii = util::board_to_ascii(board, rows, cols);
-            logger.startNewTree(board_ascii);
+    public:
+        /**
+        * @brief Constructor initializes the agent with player side and search parameters
+        * @param side Player identifier ("circle" or "square")
+        */
+        explicit StudentAgent(std::string side)
+            : side_(std::move(side))
+            , rd_()
+            , gen_(rd_()) // Seed generator immediately with random device
+            , depth_(3)   // Search depth (tunable parameter)
+            , beam_width_(20) // Max moves to consider per node (tunable parameter)
+            , max_history_(10) // Board states to remember
+            , greedy_probability_(0.9) // Chance to use greedy move (tunable parameter)
+            , move_count_(0)
+        {
+            // Configure logger for debugging
+            logger.output_dir = "./minimax_logs/";
+            // logger.setTargetMove(5); // Log specific move number for analysis
         }
 
-        // Strategy: Try greedy move with probability p_greedy (unless logging)
-        // Greedy is faster but minimax is more accurate
-        // NOTE: When logging is enabled, we must use minimax to generate the tree
-        if (random01_() < greedy_probability_ && !logger.isEnabled()) {
-            auto mv = greedy_move(board, rows, cols, score_cols);
-            if (mv.has_value()) {
-                record_state(board);
-                move_count_++;
-                return *mv;
+        /**
+        * @brief Main decision function - selects best move for current board state
+        * @param board Current game board
+        * @param rows Board height
+        * @param cols Board width
+        * @param score_cols Columns that are part of scoring areas
+        * @param current_player_time Remaining time for current player (unused currently)
+        * @param opponent_time Remaining time for opponent (unused currently)
+        * @return Best move to play
+        */
+        Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
+                    float current_player_time, float opponent_time)
+        {
+            // Initialize logging if enabled for this move
+            logger.incrementMoveCount();
+            if (logger.isEnabled()) {
+                std::string board_ascii = util::board_to_ascii(board, rows, cols);
+                logger.startNewTree(board_ascii);
             }
-            // Fall through to minimax if greedy fails
-        }
 
-        // Generate all legal moves for current position
-        auto moves = gen::generate_all_moves(board, side_, rows, cols, score_cols);
-        
-        // Handle edge case: no legal moves available
-        if (moves.empty()) {
+            // Strategy: Try greedy move with probability p_greedy (unless logging)
+            // Greedy is faster but minimax is more accurate
+            // NOTE: When logging is enabled, we must use minimax to generate the tree
+            if (random01_() < greedy_probability_ && !logger.isEnabled()) {
+                auto mv = greedy_move(board, rows, cols, score_cols);
+                if (mv.has_value()) {
+                    record_state(board);
+                    move_count_++;
+                    return *mv;
+                }
+                // Fall through to minimax if greedy fails
+            }
+
+            // Generate all legal moves for current position
+            auto moves = gen::generate_all_moves(board, side_, rows, cols, score_cols);
+            
+            // Handle edge case: no legal moves available
+            if (moves.empty()) {
+                if (logger.isEnabled()) {
+                    logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
+                    logger.reset();
+                }
+                move_count_++;
+                // Return a dummy move (game should handle this as forfeit)
+                return {"move", {0,0}, {0,0}, {}, ""};
+            }
+
+            // Initialize minimax search at root
+            double best_score = -1e18;
+            Move best_move = moves[0]; // Default to first legal move
+            std::string opponent = util::opponent_of(side_);
+            double alpha = -1e18;
+            double beta = 1e18;
+
+            // Logging setup: track root node and child evaluations
+            std::shared_ptr<TreeNode> root_node = nullptr;
+            std::vector<std::pair<Move, double>> move_static_evals;
+
+            // Phase 1: Quick evaluation of all moves for ordering
+            struct Candidate {
+                double static_score;  // Heuristic evaluation
+                Move move;            // The move itself
+                Board next_board;     // Resulting board state
+            };
+            
+            std::vector<Candidate> candidates;
+            candidates.reserve(moves.size());
+
+            for (const auto& m : moves) {
+                auto [valid, next_board] = sim::apply_move(board, m, side_, rows, cols, score_cols);
+                if (!valid) continue; // Skip invalid moves (shouldn't happen)
+                
+                double score = eval::basic_eval(next_board, side_, rows, cols, score_cols, board_hist_);
+                candidates.push_back({score, m, std::move(next_board)});
+                
+                // Store static evaluations for logging
+                if (logger.isEnabled()) {
+                    move_static_evals.push_back({m, score});
+                }
+            }
+
+            // Sort candidates by static eval (best first for better alpha-beta pruning)
+            // This is move ordering - examining better moves first improves cutoffs
+            std::sort(candidates.begin(), candidates.end(), 
+                    [](const Candidate& a, const Candidate& b) { 
+                        return a.static_score > b.static_score; 
+                    });
+
+            // Apply beam search: only consider top N moves to reduce branching
+            candidates.resize(std::min(candidates.size(), beam_width_));
+
+            // Create root node for logging if enabled
+            if (logger.isEnabled()) {
+                root_node = logger.createRootNode(
+                    board,
+                    depth_,           // Maximum search depth
+                    alpha, beta,      // Initial alpha-beta window
+                    true,             // Root is always a MAX node (we're maximizing)
+                    moves,            // All legal moves
+                    move_static_evals // Static evaluations of children
+                );
+                logger.enterNode(root_node);
+                
+                // Store heuristic breakdown for analysis
+                root_node->heuristic_components = eval::getHeuristicBreakdown(
+                    board, side_, rows, cols, score_cols, board_hist_
+                );
+            }
+
+            // Track which candidate corresponds to which child node (for logging)
+            std::map<size_t, size_t> candidate_to_child_index;
+
+            // Phase 2: Evaluate each candidate move with minimax search
+            for (size_t i = 0; i < candidates.size(); ++i) {
+                // Track child index for logging purposes
+                if (root_node) {
+                    candidate_to_child_index[i] = root_node->children.size();
+                }
+
+                // Recursively evaluate this move
+                double score = minimax_ab(
+                    candidates[i].next_board,
+                    opponent,         // Opponent moves next
+                    depth_ - 1,       // Reduce depth
+                    rows, cols, score_cols,
+                    alpha, beta,
+                    candidates[i].move,  // Move that led to this state
+                    root_node            // Parent node for logging
+                );
+
+                // Update best move if this is better
+                if (score > best_score) {
+                    best_score = score;
+                    best_move = candidates[i].move;
+                    
+                    // Mark best child in log
+                    if (root_node) {
+                        auto it = candidate_to_child_index.find(i);
+                        if (it != candidate_to_child_index.end() && 
+                            it->second < root_node->children.size()) {
+                            logger.markBestChild(root_node->children[it->second]);
+                        }
+                    }
+                }
+
+                // Update alpha for pruning
+                alpha = std::max(alpha, score);
+                
+                // Beta cutoff: remaining moves can't be better
+                if (beta <= alpha) {
+                    break; // Prune remaining candidates
+                }
+            }
+
+            // Finalize logging for root node
+            if (root_node) {
+                // Find and mark the child corresponding to best move
+                std::shared_ptr<TreeNode> best_child = nullptr;
+                for (auto& child : root_node->children) {
+                    child->is_best_child = false; // Reset previous marks
+                    
+                    // Compare moves to find the best one
+                    const auto& child_move = child->move_from_parent;
+                    if (child_move.action == best_move.action &&
+                        child_move.from == best_move.from &&
+                        child_move.to == best_move.to &&
+                        child_move.pushed_to == best_move.pushed_to &&
+                        child_move.orientation == best_move.orientation) {
+                        best_child = child;
+                    }
+                }
+                
+                if (best_child) {
+                    logger.markBestChild(best_child);
+                }
+                
+                logger.exitNode(root_node, best_score);
+            }
+
+            // Export log file if enabled
             if (logger.isEnabled()) {
                 logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
                 logger.reset();
             }
+
+            // Update history and return best move
+            record_state(board);
             move_count_++;
-            // Return a dummy move (game should handle this as forfeit)
-            return {"move", {0,0}, {0,0}, {}, ""};
+            return best_move;
         }
 
-        // Initialize minimax search at root
-        double best_score = -1e18;
-        Move best_move = moves[0]; // Default to first legal move
-        std::string opponent = util::opponent_of(side_);
-        double alpha = -1e18;
-        double beta = 1e18;
-
-        // Logging setup: track root node and child evaluations
-        std::shared_ptr<TreeNode> root_node = nullptr;
-        std::vector<std::pair<Move, double>> move_static_evals;
-
-        // Phase 1: Quick evaluation of all moves for ordering
-        struct Candidate {
-            double static_score;  // Heuristic evaluation
-            Move move;            // The move itself
-            Board next_board;     // Resulting board state
-        };
-        
-        std::vector<Candidate> candidates;
-        candidates.reserve(moves.size());
-
-        for (const auto& m : moves) {
-            auto [valid, next_board] = sim::apply_move(board, m, side_, rows, cols, score_cols);
-            if (!valid) continue; // Skip invalid moves (shouldn't happen)
-            
-            double score = eval::basic_eval(next_board, side_, rows, cols, score_cols, board_hist_);
-            candidates.push_back({score, m, std::move(next_board)});
-            
-            // Store static evaluations for logging
-            if (logger.isEnabled()) {
-                move_static_evals.push_back({m, score});
-            }
-        }
-
-        // Sort candidates by static eval (best first for better alpha-beta pruning)
-        // This is move ordering - examining better moves first improves cutoffs
-        std::sort(candidates.begin(), candidates.end(), 
-                  [](const Candidate& a, const Candidate& b) { 
-                      return a.static_score > b.static_score; 
-                  });
-
-        // Apply beam search: only consider top N moves to reduce branching
-        candidates.resize(std::min(candidates.size(), beam_width_));
-
-        // Create root node for logging if enabled
-        if (logger.isEnabled()) {
-            root_node = logger.createRootNode(
-                board,
-                depth_,           // Maximum search depth
-                alpha, beta,      // Initial alpha-beta window
-                true,             // Root is always a MAX node (we're maximizing)
-                moves,            // All legal moves
-                move_static_evals // Static evaluations of children
-            );
-            logger.enterNode(root_node);
-            
-            // Store heuristic breakdown for analysis
-            root_node->heuristic_components = eval::getHeuristicBreakdown(
-                board, side_, rows, cols, score_cols, board_hist_
-            );
-        }
-
-        // Track which candidate corresponds to which child node (for logging)
-        std::map<size_t, size_t> candidate_to_child_index;
-
-        // Phase 2: Evaluate each candidate move with minimax search
-        for (size_t i = 0; i < candidates.size(); ++i) {
-            // Track child index for logging purposes
-            if (root_node) {
-                candidate_to_child_index[i] = root_node->children.size();
-            }
-
-            // Recursively evaluate this move
-            double score = minimax_ab(
-                candidates[i].next_board,
-                opponent,         // Opponent moves next
-                depth_ - 1,       // Reduce depth
-                rows, cols, score_cols,
-                alpha, beta,
-                candidates[i].move,  // Move that led to this state
-                root_node            // Parent node for logging
-            );
-
-            // Update best move if this is better
-            if (score > best_score) {
-                best_score = score;
-                best_move = candidates[i].move;
-                
-                // Mark best child in log
-                if (root_node) {
-                    auto it = candidate_to_child_index.find(i);
-                    if (it != candidate_to_child_index.end() && 
-                        it->second < root_node->children.size()) {
-                        logger.markBestChild(root_node->children[it->second]);
-                    }
-                }
-            }
-
-            // Update alpha for pruning
-            alpha = std::max(alpha, score);
-            
-            // Beta cutoff: remaining moves can't be better
-            if (beta <= alpha) {
-                break; // Prune remaining candidates
-            }
-        }
-
-        // Finalize logging for root node
-        if (root_node) {
-            // Find and mark the child corresponding to best move
-            std::shared_ptr<TreeNode> best_child = nullptr;
-            for (auto& child : root_node->children) {
-                child->is_best_child = false; // Reset previous marks
-                
-                // Compare moves to find the best one
-                const auto& child_move = child->move_from_parent;
-                if (child_move.action == best_move.action &&
-                    child_move.from == best_move.from &&
-                    child_move.to == best_move.to &&
-                    child_move.pushed_to == best_move.pushed_to &&
-                    child_move.orientation == best_move.orientation) {
-                    best_child = child;
-                }
-            }
-            
-            if (best_child) {
-                logger.markBestChild(best_child);
-            }
-            
-            logger.exitNode(root_node, best_score);
-        }
-
-        // Export log file if enabled
-        if (logger.isEnabled()) {
-            logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
-            logger.reset();
-        }
-
-        // Update history and return best move
-        record_state(board);
-        move_count_++;
-        return best_move;
-    }
-
-private:
+    private:
     // ==================== Member Variables ====================
     std::string side_;                        // Player identifier ("circle" or "square")
     std::random_device rd_;                   // Random seed generator
