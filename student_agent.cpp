@@ -723,218 +723,218 @@ namespace eval {
  * - Board state history tracking to avoid repetition
  */
 class StudentAgent {
-    public:
-        /**
-        * @brief Constructor initializes the agent with player side and search parameters
-        * @param side Player identifier ("circle" or "square")
-        */
-        explicit StudentAgent(std::string side)
-            : side_(std::move(side))
-            , rd_()
-            , gen_(rd_()) // Seed generator immediately with random device
-            , depth_(3)   // Search depth (tunable parameter)
-            , beam_width_(20) // Max moves to consider per node (tunable parameter)
-            , max_history_(10) // Board states to remember
-            , greedy_probability_(0.9) // Chance to use greedy move (tunable parameter)
-            , move_count_(0)
-        {
-            // Configure logger for debugging
-            logger.output_dir = "./minimax_logs/";
-            logger.setTargetMove(5); // Log specific move number for analysis
+public:
+    /**
+     * @brief Constructor initializes the agent with player side and search parameters
+     * @param side Player identifier ("circle" or "square")
+     */
+    explicit StudentAgent(std::string side)
+        : side_(std::move(side))
+        , rd_()
+        , gen_(rd_()) // Seed generator immediately with random device
+        , depth_(3)   // Search depth (tunable parameter)
+        , beam_width_(20) // Max moves to consider per node (tunable parameter)
+        , max_history_(10) // Board states to remember
+        , greedy_probability_(0.9) // Chance to use greedy move (tunable parameter)
+        , move_count_(0)
+    {
+        // Configure logger for debugging
+        logger.output_dir = "./minimax_logs/";
+        logger.setTargetMove(5); // Log specific move number for analysis
+    }
+
+    /**
+     * @brief Main decision function - selects best move for current board state
+     * @param board Current game board
+     * @param rows Board height
+     * @param cols Board width
+     * @param score_cols Columns that are part of scoring areas
+     * @param current_player_time Remaining time for current player (unused currently)
+     * @param opponent_time Remaining time for opponent (unused currently)
+     * @return Best move to play
+     */
+    Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
+                float current_player_time, float opponent_time)
+    {
+        // Initialize logging if enabled for this move
+        logger.incrementMoveCount();
+        if (logger.isEnabled()) {
+            std::string board_ascii = util::board_to_ascii(board, rows, cols);
+            logger.startNewTree(board_ascii);
         }
 
-        /**
-        * @brief Main decision function - selects best move for current board state
-        * @param board Current game board
-        * @param rows Board height
-        * @param cols Board width
-        * @param score_cols Columns that are part of scoring areas
-        * @param current_player_time Remaining time for current player (unused currently)
-        * @param opponent_time Remaining time for opponent (unused currently)
-        * @return Best move to play
-        */
-        Move choose(const Board& board, int rows, int cols, const std::vector<int>& score_cols,
-                    float current_player_time, float opponent_time)
-        {
-            // Initialize logging if enabled for this move
-            logger.incrementMoveCount();
-            if (logger.isEnabled()) {
-                std::string board_ascii = util::board_to_ascii(board, rows, cols);
-                logger.startNewTree(board_ascii);
-            }
-
-            // Strategy: Try greedy move with probability p_greedy (unless logging)
-            // Greedy is faster but minimax is more accurate
-            // NOTE: When logging is enabled, we must use minimax to generate the tree
-            if (random01_() < greedy_probability_ && !logger.isEnabled()) {
-                auto mv = greedy_move(board, rows, cols, score_cols);
-                if (mv.has_value()) {
-                    record_state(board);
-                    move_count_++;
-                    return *mv;
-                }
-                // Fall through to minimax if greedy fails
-            }
-
-            // Generate all legal moves for current position
-            auto moves = gen::generate_all_moves(board, side_, rows, cols, score_cols);
-            
-            // Handle edge case: no legal moves available
-            if (moves.empty()) {
-                if (logger.isEnabled()) {
-                    logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
-                    logger.reset();
-                }
+        // Strategy: Try greedy move with probability p_greedy (unless logging)
+        // Greedy is faster but minimax is more accurate
+        // NOTE: When logging is enabled, we must use minimax to generate the tree
+        if (random01_() < greedy_probability_ && !logger.isEnabled()) {
+            auto mv = greedy_move(board, rows, cols, score_cols);
+            if (mv.has_value()) {
+                record_state(board);
                 move_count_++;
-                // Return a dummy move (game should handle this as forfeit)
-                return {"move", {0,0}, {0,0}, {}, ""};
+                return *mv;
             }
+            // Fall through to minimax if greedy fails
+        }
 
-            // Initialize minimax search at root
-            double best_score = -INFINITY;
-            Move best_move = moves[0]; // Default to first legal move
-            std::string opponent = util::opponent_of(side_);
-            double alpha = -INFINITY;
-            double beta = INFINITY;
-
-            // Logging setup: track root node and child evaluations
-            std::shared_ptr<TreeNode> root_node = nullptr;
-            std::vector<std::pair<Move, double>> move_static_evals;
-
-            // Phase 1: Quick evaluation of all moves for ordering
-            struct Candidate {
-                double static_score;  // Heuristic evaluation
-                Move move;            // The move itself
-                Board next_board;     // Resulting board state
-            };
-            
-            std::vector<Candidate> candidates;
-            candidates.reserve(moves.size());
-
-            for (const auto& m : moves) {
-                auto [valid, next_board] = sim::apply_move(board, m, side_, rows, cols, score_cols);
-                if (!valid) continue; // Skip invalid moves (shouldn't happen)
-                
-                double score = eval::basic_eval(next_board, side_, rows, cols, score_cols, board_hist_);
-                candidates.push_back({score, m, std::move(next_board)});
-                
-                // Store static evaluations for logging
-                if (logger.isEnabled()) {
-                    move_static_evals.push_back({m, score});
-                }
-            }
-
-            // Sort candidates by static eval (best first for better alpha-beta pruning)
-            // This is move ordering - examining better moves first improves cutoffs
-            std::sort(candidates.begin(), candidates.end(), 
-                    [](const Candidate& a, const Candidate& b) { 
-                        return a.static_score > b.static_score; 
-                    });
-
-            // Apply beam search: only consider top N moves to reduce branching
-            candidates.resize(std::min(candidates.size(), beam_width_));
-
-            // Create root node for logging if enabled
-            if (logger.isEnabled()) {
-                root_node = logger.createRootNode(
-                    board,
-                    depth_,           // Maximum search depth
-                    alpha, beta,      // Initial alpha-beta window
-                    true,             // Root is always a MAX node (we're maximizing)
-                    moves,            // All legal moves
-                    move_static_evals // Static evaluations of children
-                );
-                logger.enterNode(root_node);
-                
-                // Store heuristic breakdown for analysis
-                root_node->heuristic_components = eval::getHeuristicBreakdown(
-                    board, side_, rows, cols, score_cols, board_hist_
-                );
-            }
-
-            // Track which candidate corresponds to which child node (for logging)
-            std::map<size_t, size_t> candidate_to_child_index;
-
-            // Phase 2: Evaluate each candidate move with minimax search
-            for (size_t i = 0; i < candidates.size(); ++i) {
-                // Track child index for logging purposes
-                if (root_node) {
-                    candidate_to_child_index[i] = root_node->children.size();
-                }
-
-                // Recursively evaluate this move
-                double score = minimax_ab(
-                    candidates[i].next_board,
-                    opponent,         // Opponent moves next
-                    depth_ - 1,       // Reduce depth
-                    rows, cols, score_cols,
-                    alpha, beta,
-                    candidates[i].move,  // Move that led to this state
-                    root_node            // Parent node for logging
-                );
-
-                // Update best move if this is better
-                if (score > best_score) {
-                    best_score = score;
-                    best_move = candidates[i].move;
-                    
-                    // Mark best child in log
-                    if (root_node) {
-                        auto it = candidate_to_child_index.find(i);
-                        if (it != candidate_to_child_index.end() && 
-                            it->second < root_node->children.size()) {
-                            logger.markBestChild(root_node->children[it->second]);
-                        }
-                    }
-                }
-
-                // Update alpha for pruning
-                alpha = std::max(alpha, score);
-                
-                // Beta cutoff: remaining moves can't be better
-                if (beta <= alpha) {
-                    break; // Prune remaining candidates
-                }
-            }
-
-            // Finalize logging for root node
-            if (root_node) {
-                // Find and mark the child corresponding to best move
-                std::shared_ptr<TreeNode> best_child = nullptr;
-                for (auto& child : root_node->children) {
-                    child->is_best_child = false; // Reset previous marks
-                    
-                    // Compare moves to find the best one
-                    const auto& child_move = child->move_from_parent;
-                    if (child_move.action == best_move.action &&
-                        child_move.from == best_move.from &&
-                        child_move.to == best_move.to &&
-                        child_move.pushed_to == best_move.pushed_to &&
-                        child_move.orientation == best_move.orientation) {
-                        best_child = child;
-                    }
-                }
-                
-                if (best_child) {
-                    logger.markBestChild(best_child);
-                }
-                
-                logger.exitNode(root_node, best_score);
-            }
-
-            // Export log file if enabled
+        // Generate all legal moves for current position
+        auto moves = gen::generate_all_moves(board, side_, rows, cols, score_cols);
+        
+        // Handle edge case: no legal moves available
+        if (moves.empty()) {
             if (logger.isEnabled()) {
                 logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
                 logger.reset();
             }
-
-            // Update history and return best move
-            record_state(board);
             move_count_++;
-            return best_move;
+            // Return a dummy move (game should handle this as forfeit)
+            return {"move", {0,0}, {0,0}, {}, ""};
         }
 
-    private:
+        // Initialize minimax search at root
+        double best_score = -1e18;
+        Move best_move = moves[0]; // Default to first legal move
+        std::string opponent = util::opponent_of(side_);
+        double alpha = -1e18;
+        double beta = 1e18;
+
+        // Logging setup: track root node and child evaluations
+        std::shared_ptr<TreeNode> root_node = nullptr;
+        std::vector<std::pair<Move, double>> move_static_evals;
+
+        // Phase 1: Quick evaluation of all moves for ordering
+        struct Candidate {
+            double static_score;  // Heuristic evaluation
+            Move move;            // The move itself
+            Board next_board;     // Resulting board state
+        };
+        
+        std::vector<Candidate> candidates;
+        candidates.reserve(moves.size());
+
+        for (const auto& m : moves) {
+            auto [valid, next_board] = sim::apply_move(board, m, side_, rows, cols, score_cols);
+            if (!valid) continue; // Skip invalid moves (shouldn't happen)
+            
+            double score = eval::basic_eval(next_board, side_, rows, cols, score_cols, board_hist_);
+            candidates.push_back({score, m, std::move(next_board)});
+            
+            // Store static evaluations for logging
+            if (logger.isEnabled()) {
+                move_static_evals.push_back({m, score});
+            }
+        }
+
+        // Sort candidates by static eval (best first for better alpha-beta pruning)
+        // This is move ordering - examining better moves first improves cutoffs
+        std::sort(candidates.begin(), candidates.end(), 
+                  [](const Candidate& a, const Candidate& b) { 
+                      return a.static_score > b.static_score; 
+                  });
+
+        // Apply beam search: only consider top N moves to reduce branching
+        candidates.resize(std::min(candidates.size(), beam_width_));
+
+        // Create root node for logging if enabled
+        if (logger.isEnabled()) {
+            root_node = logger.createRootNode(
+                board,
+                depth_,           // Maximum search depth
+                alpha, beta,      // Initial alpha-beta window
+                true,             // Root is always a MAX node (we're maximizing)
+                moves,            // All legal moves
+                move_static_evals // Static evaluations of children
+            );
+            logger.enterNode(root_node);
+            
+            // Store heuristic breakdown for analysis
+            root_node->heuristic_components = eval::getHeuristicBreakdown(
+                board, side_, rows, cols, score_cols, board_hist_
+            );
+        }
+
+        // Track which candidate corresponds to which child node (for logging)
+        std::map<size_t, size_t> candidate_to_child_index;
+
+        // Phase 2: Evaluate each candidate move with minimax search
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            // Track child index for logging purposes
+            if (root_node) {
+                candidate_to_child_index[i] = root_node->children.size();
+            }
+
+            // Recursively evaluate this move
+            double score = minimax_ab(
+                candidates[i].next_board,
+                opponent,         // Opponent moves next
+                depth_ - 1,       // Reduce depth
+                rows, cols, score_cols,
+                alpha, beta,
+                candidates[i].move,  // Move that led to this state
+                root_node            // Parent node for logging
+            );
+
+            // Update best move if this is better
+            if (score > best_score) {
+                best_score = score;
+                best_move = candidates[i].move;
+                
+                // Mark best child in log
+                if (root_node) {
+                    auto it = candidate_to_child_index.find(i);
+                    if (it != candidate_to_child_index.end() && 
+                        it->second < root_node->children.size()) {
+                        logger.markBestChild(root_node->children[it->second]);
+                    }
+                }
+            }
+
+            // Update alpha for pruning
+            alpha = std::max(alpha, score);
+            
+            // Beta cutoff: remaining moves can't be better
+            if (beta <= alpha) {
+                break; // Prune remaining candidates
+            }
+        }
+
+        // Finalize logging for root node
+        if (root_node) {
+            // Find and mark the child corresponding to best move
+            std::shared_ptr<TreeNode> best_child = nullptr;
+            for (auto& child : root_node->children) {
+                child->is_best_child = false; // Reset previous marks
+                
+                // Compare moves to find the best one
+                const auto& child_move = child->move_from_parent;
+                if (child_move.action == best_move.action &&
+                    child_move.from == best_move.from &&
+                    child_move.to == best_move.to &&
+                    child_move.pushed_to == best_move.pushed_to &&
+                    child_move.orientation == best_move.orientation) {
+                    best_child = child;
+                }
+            }
+            
+            if (best_child) {
+                logger.markBestChild(best_child);
+            }
+            
+            logger.exitNode(root_node, best_score);
+        }
+
+        // Export log file if enabled
+        if (logger.isEnabled()) {
+            logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
+            logger.reset();
+        }
+
+        // Update history and return best move
+        record_state(board);
+        move_count_++;
+        return best_move;
+    }
+
+private:
     // ==================== Member Variables ====================
     std::string side_;                        // Player identifier ("circle" or "square")
     std::random_device rd_;                   // Random seed generator
@@ -985,7 +985,7 @@ class StudentAgent {
         if (moves.empty()) return std::nullopt;
 
         Move best_move = moves[0];
-        double best_score = -INFINITY;
+        double best_score = -1e18;
 
         // Evaluate each move with static heuristic only (no search)
         for (const auto& m : moves) {
@@ -1135,7 +1135,7 @@ class StudentAgent {
         
         if (is_maximizing) {
             // MAX node: trying to maximize score
-            double best_score = -INFINITY;
+            double best_score = -1e18;
             std::string next_player = util::opponent_of(player);
             std::shared_ptr<TreeNode> best_child = nullptr;
 
@@ -1185,7 +1185,7 @@ class StudentAgent {
 
         } else {
             // MIN node: trying to minimize score (opponent's perspective)
-            double best_score = INFINITY;
+            double best_score = 1e18;
             std::string next_player = util::opponent_of(player);
             std::shared_ptr<TreeNode> best_child = nullptr;
 
