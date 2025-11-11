@@ -1,40 +1,44 @@
 #include "minimax_logger.hpp"
-#include "board.hpp"
-#include "evaluate.hpp"
 #include <sys/stat.h>
 #include <iostream>
 #include <sstream>
 #include <iomanip>
 
-// Helper to get heuristic breakdown
-std::vector<std::pair<std::string, double>> getHeuristicBreakdown(Board& board, const std::string& player) {
-    BoardEvaluator evaluator(player);
-    auto result = evaluator.computeBoardValueLOGGING(board);
-    return result.second; // Return the components vector
-}
+// REMOVED: getHeuristicBreakdown. It must be implemented in student_agent.cpp
 
 void MinimaxLogger::startNewTree(const std::string& board_ascii) {
     root_board_ascii = board_ascii;
     node_stack.clear();
     
     mode_t mode = 0755;
-    
-    // Split path and create each level
     std::string path = "";
     std::istringstream iss(output_dir);
     std::string token;
     
     while (std::getline(iss, token, '/')) {
-        if (token.empty()) {
-            path += "/";
-            continue;
+        if (token.empty() && path.empty()) { // Handle root path
+             path = "/";
+             continue;
         }
-        path += token + "/";
-        mkdir(path.c_str(), mode);  // Ignores error if exists
+        if (token.empty()) continue;
+
+        if (path.back() != '/') path += "/";
+        path += token;
+        
+        #ifdef _WIN32
+            _mkdir(path.c_str());
+        #else
+            mkdir(path.c_str(), mode);
+        #endif
     }
 }
 
-std::shared_ptr<TreeNode> MinimaxLogger::createRootNode(Board& board, int depth, double alpha, double beta, bool is_max, const std::vector<MovePiece>& legalMoves, const std::vector<std::pair<MovePiece, double>>& move_evals) {
+// Updated signature
+std::shared_ptr<TreeNode> MinimaxLogger::createRootNode(
+    const Board& board, int depth, double alpha, double beta, bool is_max, 
+    const std::vector<Move>& legalMoves, 
+    const std::vector<std::pair<Move, double>>& move_evals) 
+{
     if (!enabled) return nullptr;
     
     auto node = std::make_shared<TreeNode>();
@@ -62,7 +66,12 @@ std::shared_ptr<TreeNode> MinimaxLogger::createRootNode(Board& board, int depth,
     return node;
 }
 
-std::shared_ptr<TreeNode> MinimaxLogger::createChildNode(Board& board, const MovePiece& move, int depth, double alpha, double beta, bool is_max, const std::vector<MovePiece>& legalMoves, const std::vector<std::pair<MovePiece, double>>& move_evals) {
+// Updated signature
+std::shared_ptr<TreeNode> MinimaxLogger::createChildNode(
+    const Board& board, const Move& move, int depth, double alpha, double beta, bool is_max, 
+    const std::vector<Move>& legalMoves, 
+    const std::vector<std::pair<Move, double>>& move_evals) 
+{
     if (!enabled) return nullptr;
     
     auto node = std::make_shared<TreeNode>();
@@ -93,7 +102,6 @@ std::shared_ptr<TreeNode> MinimaxLogger::createChildNode(Board& board, const Mov
 void MinimaxLogger::enterNode(std::shared_ptr<TreeNode> node) {
     if (!enabled || !node) return;
     
-    // Add as child to current node if we have a parent
     if (!node_stack.empty()) {
         node_stack.back()->children.push_back(node);
     }
@@ -134,7 +142,12 @@ std::string MinimaxLogger::escapeJSON(const std::string& s) {
             case '\n': result += "\\n"; break;
             case '\r': result += "\\r"; break;
             case '\t': result += "\\t"; break;
-            default: result += c;
+            default: 
+                if (c >= 0 && c < 32) {
+                    // Don't include control characters
+                } else {
+                    result += c;
+                }
         }
     }
     return result;
@@ -154,7 +167,6 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
     out << ind << "  \"is_best_child\": " << (node->is_best_child ? "true" : "false") << ",\n";
     out << ind << "  \"was_pruned\": " << (node->was_pruned ? "true" : "false") << ",\n";
     
-    // Move information
     if (!node->is_root) {
         out << ind << "  \"move\": {\n";
         out << ind << "    \"action\": \"" << escapeJSON(node->move_from_parent.action) << "\",\n";
@@ -168,7 +180,7 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
             out << node->move_from_parent.to[0] << ", " << node->move_from_parent.to[1];
         }
         out << "],\n";
-        out << ind << "    \"pushed_to\": [";  // ← IMPORTANT for push moves
+        out << ind << "    \"pushed_to\": [";
         if (!node->move_from_parent.pushed_to.empty()) {
             out << node->move_from_parent.pushed_to[0] << ", " << node->move_from_parent.pushed_to[1];
         }
@@ -177,7 +189,6 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
         out << ind << "  },\n";
     }
     
-    // Heuristic components
     out << ind << "  \"heuristics\": {\n";
     for (size_t i = 0; i < node->heuristic_components.size(); i++) {
         out << ind << "    \"" << escapeJSON(node->heuristic_components[i].first) << "\": " 
@@ -187,7 +198,6 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
     }
     out << ind << "  },\n";
 
-    // ================== ADD THIS NEW BLOCK ==================
     out << ind << "  \"legal_moves_count\": " << node->legal_moves.size() << ",\n";
     out << ind << "  \"legal_moves\": [\n";
     for (size_t i = 0; i < node->legal_moves.size(); i++) {
@@ -217,9 +227,7 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
         out << "\n";
     }
     out << ind << "  ],\n";
-    // ========================================================
     
-    // Children
     out << ind << "  \"children\": [\n";
     for (size_t i = 0; i < node->children.size(); i++) {
         nodeToJSON(out, node->children[i], indent_level + 2);
@@ -233,7 +241,12 @@ void MinimaxLogger::nodeToJSON(std::ofstream& out, const std::shared_ptr<TreeNod
 void MinimaxLogger::exportToJSON(const std::string& filename) {
     if (!enabled || !root) return;
     
-    std::string filepath = output_dir + filename;
+    std::string filepath = output_dir;
+    if (filepath.back() != '/' && filepath.back() != '\\') {
+        filepath += "/";
+    }
+    filepath += filename;
+    
     std::ofstream out(filepath);
     
     if (!out.is_open()) {
