@@ -323,7 +323,7 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         pushed_player = board[ty][tx].owner if board[ty][tx] else None
         if (is_opponent_score_cell(tx,ty,player,rows,cols,score_cols) or
             is_opponent_score_cell(px,py,pushed_player,rows,cols,score_cols)):
-            return False, "push would enter opponent score cell"
+            return False, f"push would enter opponent score cell, {tx,ty} or {px,py}"
 
         piece = board[fy][fx]
         if piece is None or piece.owner != player:
@@ -340,7 +340,7 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         info = compute_valid_targets(board, fx, fy, player, rows, cols, score_cols)
         valid_pairs = info['pushes']
         if ((tx,ty), (px,py)) not in valid_pairs:
-            return False, "push pair invalid"
+            return False, f"push pair invalid, {tx,ty} to {px,py} not in {valid_pairs}"
 
         board[py][px] = board[ty][tx]  # enemy goes to pushed_to
         board[ty][tx] = board[fy][fx]  # mover goes into enemy's cell

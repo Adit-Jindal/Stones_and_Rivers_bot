@@ -291,7 +291,7 @@ namespace gen {
         
         for (auto [dx,dy] : allowed_dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
             
             const Cell& target = board[ny][nx];
             
@@ -1216,8 +1216,8 @@ class StudentAgent {
             : side_(std::move(side))
             , rd_()
             , gen_(rd_()) // Seed generator immediately with random device
-            , depth_(3)   // Search depth (tunable parameter)
-            , beam_width_(20) // Max moves to consider per node (tunable parameter)
+            , depth_(5)   // Search depth (tunable parameter)
+            , beam_width_(5) // Max moves to consider per node (tunable parameter)
             , max_history_(10) // Board states to remember
             , greedy_probability_(0.1) // Chance to use greedy move (tunable parameter)
             , move_count_(0)
@@ -1316,7 +1316,7 @@ class StudentAgent {
                     });
 
             // Apply beam search: only consider top N moves to reduce branching
-            candidates.resize(std::min(candidates.size(), beam_width_));
+            candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_)); // 15+5 for odd, else 5
 
             // Create root node for logging if enabled
             if (logger.isEnabled()) {
@@ -1448,7 +1448,9 @@ class StudentAgent {
      */
     void record_state(const Board& board) {
         std::string hash = eval::hash_board_simple(board, side_);
-        board_hist_.push_back(hash);
+        if (std::find(board_hist.begin(), board_hist.end(), h) == board_hist.end()) {
+            board_hist_.push_back(hash);
+        }
         
         // Keep only recent history (sliding window)
         if (board_hist_.size() > max_history_) {
@@ -1522,8 +1524,7 @@ class StudentAgent {
         std::shared_ptr<TreeNode> current_node = nullptr;
         std::vector<std::pair<Move, double>> move_static_evals;
 
-        // Create log node if logging is enabled and we have a parent
-        if (logger.isEnabled() && parent_node) {
+        if (parent_node) {
             // Pre-compute static evaluations of children (if not a leaf)
             if (depth > 0) {
                 for (const auto& m : moves) {
@@ -1535,7 +1536,9 @@ class StudentAgent {
                     move_static_evals.push_back({m, score});
                 }
             }
-
+        }
+        // Create log node if logging is enabled and we have a parent
+        if (logger.isEnabled()) {
             // Create child node in tree
             current_node = logger.createChildNode(
                 board,
@@ -1613,7 +1616,7 @@ class StudentAgent {
                   });
 
         // Apply beam search: limit branching factor
-        candidates.resize(std::min(candidates.size(), beam_width_));
+        candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
 
         // ==================== Recursive Search ====================
         
