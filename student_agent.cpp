@@ -493,8 +493,7 @@ namespace eval {
         for (int x : score_cols) {
             if (!util::in_bounds(x, score_row, rows, cols)) continue;
             const Cell& c = board[score_row][x];
-            if (!util::is_empty(c) && util::get_or(c, "owner") == player && 
-                util::get_or(c, "side") == "stone") {
+            if (!util::is_empty(c) && util::get_or(c, "owner") == player ) {
                 count++;
             }
         }
@@ -546,7 +545,7 @@ namespace eval {
                     score += 100.0;
                 } else {
                     rivers_in_sa++;
-                    score += 10.0; // River in SA needs flipping
+                    score += 100.0; // River in SA needs flipping
                 }
             }
         }
@@ -1049,7 +1048,7 @@ namespace eval {
         
         switch (stage) {
             case EARLY:
-                W_SCORING = 500;    // Build position
+                W_SCORING = 50000;    // Build position
                 W_PROXIMITY = 100;
                 W_MOBILITY = 50;
                 W_RIVERS = 400;     // Rivers crucial early
@@ -1059,7 +1058,7 @@ namespace eval {
                 W_FLOW = 150;
                 break;
             case MID:
-                W_SCORING = 5000;   // Scoring becomes important
+                W_SCORING = 50000;   // Scoring becomes important
                 W_PROXIMITY = 300;
                 W_MOBILITY = 40;
                 W_RIVERS = 300;
@@ -1069,7 +1068,7 @@ namespace eval {
                 W_FLOW = 120;
                 break;
             case LATE:
-                W_SCORING = 15000;  // Race to win
+                W_SCORING = 60000;  // Race to win
                 W_PROXIMITY = 600;
                 W_MOBILITY = 20;
                 W_RIVERS = 150;
@@ -1079,7 +1078,7 @@ namespace eval {
                 W_FLOW = 80;
                 break;
             case CRITICAL:
-                W_SCORING = 50000;  // Only scoring matters
+                W_SCORING = 70000;  // Only scoring matters
                 W_PROXIMITY = 1000;
                 W_MOBILITY = 10;
                 W_RIVERS = 50;
@@ -1116,7 +1115,7 @@ namespace eval {
         double rep_pen = 0.0;
         std::string h = hash_board_simple(board, me);
         if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) {
-            rep_pen = -500.0;
+            rep_pen = -50000.0;
         }
         
         return (my_score - opp_score) + rep_pen;
@@ -1220,12 +1219,12 @@ class StudentAgent {
             , depth_(3)   // Search depth (tunable parameter)
             , beam_width_(20) // Max moves to consider per node (tunable parameter)
             , max_history_(10) // Board states to remember
-            , greedy_probability_(0.9) // Chance to use greedy move (tunable parameter)
+            , greedy_probability_(0.1) // Chance to use greedy move (tunable parameter)
             , move_count_(0)
         {
             // Configure logger for debugging
             logger.output_dir = "./minimax_logs/";
-            // logger.setTargetMove(5); // Log specific move number for analysis
+            logger.setTargetMove(10); // Log specific move number for analysis
         }
 
         /**
