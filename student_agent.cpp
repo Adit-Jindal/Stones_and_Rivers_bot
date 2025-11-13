@@ -252,7 +252,7 @@ namespace gen {
         const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
         for (auto [dx,dy] : dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) && util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols) || util::is_own_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
 
             const Cell& target = board[ny][nx];
 
@@ -291,7 +291,7 @@ namespace gen {
         
         for (auto [dx,dy] : allowed_dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) && util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols) || util::is_own_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
             
             const Cell& target = board[ny][nx];
             
@@ -1316,7 +1316,8 @@ class StudentAgent {
                     });
 
             // Apply beam search: only consider top N moves to reduce branching
-            candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_)); // 15+5 for odd, else 5
+            candidates = select_beam_with_focus(candidates, 20, false, focus_x, focus_y);
+            // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_)); // 15+5 for odd, else 5
 
             // Create root node for logging if enabled
             if (logger.isEnabled()) {
@@ -1488,6 +1489,70 @@ class StudentAgent {
         return best_move;
     }
 
+    inline std::vector<MoveScore> select_beam_with_focus(
+        const std::vector<MoveScore>& all_moves,
+        int beam_width = 20,
+        bool focus_mode = false,
+        int focus_x = -1,
+        int focus_y = -1)
+    {
+        std::vector<MoveScore> selected;
+        if (all_moves.empty()) return selected;
+
+        // Sort all moves by score descending
+        std::vector<MoveScore> sorted = all_moves;
+        std::sort(sorted.begin(), sorted.end(),
+                [](const MoveScore& a, const MoveScore& b) { return a.score > b.score; });
+
+        // 1. Always pick top 10 by score
+        int primary_limit = std::min<int>(10, sorted.size());
+        for (int i = 0; i < primary_limit; ++i) {
+            selected.push_back(sorted[i]);
+        }
+
+        int extra_needed = beam_width - primary_limit;
+
+        // 2A. Focus mode: pick next top moves near (fx, fy)
+        if (focus_mode && focus_x >= 0 && focus_y >= 0) {
+            for (int i = primary_limit; i < (int)sorted.size() && (int)selected.size() < beam_width; ++i) {
+                const auto& mv = sorted[i];
+                const auto& f = mv.move.from;
+                const auto& t = mv.move.to;
+
+                // Check if move happens around (fx, fy)
+                auto near_focus = [&](int x, int y) {
+                    return std::abs(x - focus_x) <= 1 && std::abs(y - focus_y) <= 1;
+                };
+
+                bool affects_focus =
+                    near_focus(f[0], f[1]) ||
+                    near_focus(t[0], t[1]) ||
+                    (mv.move.pushed_to.has_value() &&
+                    near_focus(mv.move.pushed_to->at(0), mv.move.pushed_to->at(1)));
+
+                if (affects_focus) {
+                    selected.push_back(mv);
+                }
+            }
+        }
+        // 2B. Default mode: bias toward river-forming moves
+        else {
+            for (int i = primary_limit; i < (int)sorted.size() && (int)selected.size() < beam_width; ++i) {
+                const auto& mv = sorted[i];
+                if (mv.move.action == "flip" && !mv.move.orientation.empty()) {
+                    selected.push_back(mv);
+                }
+            }
+        }
+
+        // 3. If still under beam width, fill remaining with next best moves
+        for (int i = primary_limit; i < (int)sorted.size() && (int)selected.size() < beam_width; ++i) {
+            selected.push_back(sorted[i]);
+        }
+
+        return selected;
+    }
+
     /**
      * @brief Minimax search with alpha-beta pruning (recursive)
      * @param board Current board state to evaluate
@@ -1616,7 +1681,8 @@ class StudentAgent {
                   });
 
         // Apply beam search: limit branching factor
-        candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
+        candidates = select_beam_with_focus(candidates, 20, false, focus_x, focus_y);
+        // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
 
         // ==================== Recursive Search ====================
         
