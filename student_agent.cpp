@@ -11,6 +11,12 @@
 
 namespace py = pybind11;
 
+struct Candidate {
+    double static_score;  // Heuristic evaluation
+    Move move;            // The move itself
+    Board next_board;     // Resulting board state
+};
+
 // ----------------------------- Utils -----------------------------
 namespace util {
 
@@ -1153,7 +1159,7 @@ namespace eval {
         double rep_pen = 0.0;
         std::string h = hash_board_simple(board, me);
         if (std::find(board_hist.begin(), board_hist.end(), h) != board_hist.end()) {
-            rep_pen = -50000.0;
+            rep_pen = -5000000.0;
         }
         
         return (my_score - opp_score) + rep_pen;
@@ -1350,8 +1356,8 @@ class StudentAgent {
                     });
 
             // Apply beam search: only consider top N moves to reduce branching
-            candidates = select_beam_with_focus(candidates, 20, false);
-            // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_)); // 15+5 for odd, else 5
+            // candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
+            candidates.resize(std::min(candidates.size(), ((depth_%2)*15)+beam_width_)); // 15+5 for odd, else 5
 
             // Create root node for logging if enabled
             if (logger.isEnabled()) {
@@ -1522,7 +1528,7 @@ class StudentAgent {
         
         return best_move;
     }
-
+/*
     inline std::vector<Candidate> select_beam_with_focus(
         const std::vector<Candidate>& all_moves,
         int beam_width = 20,
@@ -1585,7 +1591,7 @@ class StudentAgent {
 
         return selected;
     }
-
+*/
     /**
      * @brief Minimax search with alpha-beta pruning (recursive)
      * @param board Current board state to evaluate
@@ -1709,8 +1715,8 @@ class StudentAgent {
                   });
 
         // Apply beam search: limit branching factor
-        candidates = select_beam_with_focus(candidates, 20, false);
-        // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
+        // candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
+        candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
 
         // ==================== Recursive Search ====================
         
