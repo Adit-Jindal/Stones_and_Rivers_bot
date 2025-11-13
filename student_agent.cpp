@@ -1260,8 +1260,8 @@ class StudentAgent {
             : side_(std::move(side))
             , rd_()
             , gen_(rd_()) // Seed generator immediately with random device
-            , depth_(5)   // Search depth (tunable parameter)
-            , beam_width_(5) // Max moves to consider per node (tunable parameter)
+            , depth_(3)   // Search depth (tunable parameter)
+            , beam_width_(20) // Max moves to consider per node (tunable parameter)
             , max_history_(10) // Board states to remember
             , greedy_probability_(0.1) // Chance to use greedy move (tunable parameter)
             , move_count_(0)
@@ -1286,15 +1286,15 @@ class StudentAgent {
         {
             // Initialize logging if enabled for this move
             logger.incrementMoveCount();
-            if (logger.isEnabled()) {
-                std::string board_ascii = util::board_to_ascii(board, rows, cols);
-                logger.startNewTree(board_ascii);
-            }
+            // if (logger.isEnabled()) {
+            //     std::string board_ascii = util::board_to_ascii(board, rows, cols);
+            //     logger.startNewTree(board_ascii);
+            // }
 
             // Strategy: Try greedy move with probability p_greedy (unless logging)
             // Greedy is faster but minimax is more accurate
             // NOTE: When logging is enabled, we must use minimax to generate the tree
-            if (random01_() < greedy_probability_ && !logger.isEnabled()) {
+            if (random01_() < greedy_probability_) {
                 auto mv = greedy_move(board, rows, cols, score_cols);
                 if (mv.has_value()) {
                     record_state(board);
@@ -1309,10 +1309,10 @@ class StudentAgent {
             
             // Handle edge case: no legal moves available
             if (moves.empty()) {
-                if (logger.isEnabled()) {
-                    logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
-                    logger.reset();
-                }
+                // if (logger.isEnabled()) {
+                //     logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
+                //     logger.reset();
+                // }
                 move_count_++;
                 // Return a dummy move (game should handle this as forfeit)
                 return {"move", {0,0}, {0,0}, {}, ""};
@@ -1343,9 +1343,9 @@ class StudentAgent {
                 candidates.push_back({score, m, std::move(next_board)});
                 
                 // Store static evaluations for logging
-                if (logger.isEnabled()) {
-                    move_static_evals.push_back({m, score});
-                }
+                // if (logger.isEnabled()) {
+                //     move_static_evals.push_back({m, score});
+                // }
             }
 
             // Sort candidates by static eval (best first for better alpha-beta pruning)
@@ -1356,26 +1356,26 @@ class StudentAgent {
                     });
 
             // Apply beam search: only consider top N moves to reduce branching
-            // candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
-            candidates.resize(std::min(candidates.size(), ((depth_%2)*15)+beam_width_)); // 15+5 for odd, else 5
+            candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
+            // candidates.resize(std::min(candidates.size(), ((depth_%2)*15)+beam_width_)); // 15+5 for odd, else 5
 
             // Create root node for logging if enabled
-            if (logger.isEnabled()) {
-                root_node = logger.createRootNode(
-                    board,
-                    depth_,           // Maximum search depth
-                    alpha, beta,      // Initial alpha-beta window
-                    true,             // Root is always a MAX node (we're maximizing)
-                    moves,            // All legal moves
-                    move_static_evals // Static evaluations of children
-                );
-                logger.enterNode(root_node);
+            // if (logger.isEnabled()) {
+            //     root_node = logger.createRootNode(
+            //         board,
+            //         depth_,           // Maximum search depth
+            //         alpha, beta,      // Initial alpha-beta window
+            //         true,             // Root is always a MAX node (we're maximizing)
+            //         moves,            // All legal moves
+            //         move_static_evals // Static evaluations of children
+            //     );
+            //     logger.enterNode(root_node);
                 
-                // Store heuristic breakdown for analysis
-                root_node->heuristic_components = eval::getHeuristicBreakdown(
-                    board, side_, rows, cols, score_cols, board_hist_
-                );
-            }
+            //     // Store heuristic breakdown for analysis
+            //     root_node->heuristic_components = eval::getHeuristicBreakdown(
+            //         board, side_, rows, cols, score_cols, board_hist_
+            //     );
+            // }
 
             // Track which candidate corresponds to which child node (for logging)
             std::map<size_t, size_t> candidate_to_child_index;
@@ -1448,10 +1448,10 @@ class StudentAgent {
             }
 
             // Export log file if enabled
-            if (logger.isEnabled()) {
-                logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
-                logger.reset();
-            }
+            // if (logger.isEnabled()) {
+            //     logger.exportToJSON("move_" + std::to_string(logger.getTargetMove()) + "_tree.json");
+            //     logger.reset();
+            // }
 
             // Update history and return best move
             record_state(board);
@@ -1528,7 +1528,7 @@ class StudentAgent {
         
         return best_move;
     }
-/*
+
     inline std::vector<Candidate> select_beam_with_focus(
         const std::vector<Candidate>& all_moves,
         int beam_width = 20,
@@ -1549,7 +1549,7 @@ class StudentAgent {
             selected.push_back(sorted[i]);
         }
 
-        int extra_needed = beam_width - primary_limit;
+        // int extra_needed = beam_width - primary_limit;
 
         // 2A. Focus mode: pick next top moves near (fx, fy)
         if (focus_mode && focus_x >= 0 && focus_y >= 0) {
@@ -1591,7 +1591,7 @@ class StudentAgent {
 
         return selected;
     }
-*/
+
     /**
      * @brief Minimax search with alpha-beta pruning (recursive)
      * @param board Current board state to evaluate
@@ -1642,23 +1642,23 @@ class StudentAgent {
             }
         }
         // Create log node if logging is enabled and we have a parent
-        if (logger.isEnabled()) {
-            // Create child node in tree
-            current_node = logger.createChildNode(
-                board,
-                parent_move,
-                depth, alpha, beta,
-                is_maximizing,
-                moves,
-                move_static_evals
-            );
-            logger.enterNode(current_node);
+        // if (logger.isEnabled()) {
+        //     // Create child node in tree
+        //     current_node = logger.createChildNode(
+        //         board,
+        //         parent_move,
+        //         depth, alpha, beta,
+        //         is_maximizing,
+        //         moves,
+        //         move_static_evals
+        //     );
+        //     logger.enterNode(current_node);
 
-            // Store heuristic breakdown for analysis
-            current_node->heuristic_components = eval::getHeuristicBreakdown(
-                board, side_, rows, cols, score_cols, board_hist_
-            );
-        }
+        //     // Store heuristic breakdown for analysis
+        //     current_node->heuristic_components = eval::getHeuristicBreakdown(
+        //         board, side_, rows, cols, score_cols, board_hist_
+        //     );
+        // }
 
         // Base case 1: Reached depth limit
         if (depth <= 0) {
@@ -1715,8 +1715,8 @@ class StudentAgent {
                   });
 
         // Apply beam search: limit branching factor
-        // candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
-        candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
+        candidates = select_beam_with_focus(candidates, 20, false, 0, 0);
+        // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
 
         // ==================== Recursive Search ====================
         

@@ -41,7 +41,7 @@ private:
     
 public:
     std::string output_dir;
-    MinimaxLogger(): enabled(false),target_move_number(-1), current_move_count(0),node_counter(0),output_dir("./minimax_logs/") {}
+    MinimaxLogger(): enabled(true),target_move_number(-1), current_move_count(0),node_counter(0),output_dir("./minimax_logs/") {}
     
     void setTargetMove(int move_num) {
         target_move_number = move_num;
