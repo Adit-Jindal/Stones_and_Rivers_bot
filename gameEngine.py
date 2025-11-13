@@ -1,5 +1,4 @@
 import argparse, json, copy, time
-from turtle import circle
 from typing import List, Optional, Dict, Any, Tuple
 
 # Agent factory now expects only (side, strategy)
@@ -55,10 +54,20 @@ def empty_board(rows:int, cols:int) -> List[List[Optional[Piece]]]:
 
 def default_start_board(rows:int, cols:int) -> List[List[Optional[Piece]]]:
     board = empty_board(rows, cols)
-    width = min(6, max(2, cols - 6))
-    start_cols = list(range((cols - width)//2, (cols - width)//2 + width))
-    top_rows = [3,4]   # buffer at 0
-    bot_rows = [rows-5, rows-4]  # buffer at rows-1
+    
+    # Determine piece placement based on board size
+    # Total pieces per player = cols (12, 14, or 16)
+    # Distribute across 2 rows, centered on the board
+    pieces_per_player = cols
+    pieces_per_row = pieces_per_player // 2
+    
+    # Center the pieces horizontally
+    start_col = (cols - pieces_per_row) // 2
+    start_cols = list(range(start_col, start_col + pieces_per_row))
+    
+    top_rows = [3, 4]   # Square pieces (buffer of 3 from top)
+    bot_rows = [rows-5, rows-4]  # Circle pieces (buffer of 4 from bottom)
+    
     for r in top_rows:
         for c in start_cols:
             board[r][c] = Piece("square","stone")
@@ -80,11 +89,43 @@ def save_board_to_file(board, path:str):
     with open(path,"w",encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
 
+def board_to_hash(board:List[List[Optional[Piece]]]) -> str:
+    """Convert board state to a hashable string for stalemate detection."""
+    state = []
+    for row in board:
+        row_state = []
+        for cell in row:
+            if cell is None:
+                row_state.append("_")
+            else:
+                # Format: owner_side_orientation (e.g., "circle_stone_None" or "square_river_horizontal")
+                row_state.append(f"{cell.owner}_{cell.side}_{cell.orientation}")
+        state.append("|".join(row_state))
+    return "||".join(state)
+
 # ---------------- Score helpers ----------------
 def score_cols_for(cols:int) -> List[int]:
-    w=4
+    # Scale scoring area width with board size
+    # For 12 cols: 4 scoring cols (1/3)
+    # For 14 cols: 5 scoring cols  
+    # For 16 cols: 6 scoring cols
+    if cols <= 12:
+        w = 4
+    elif cols <= 14:
+        w = 5
+    else:
+        w = 6
     start = max(0, (cols - w)//2)
     return list(range(start, start+w))
+
+def get_win_count(cols:int) -> int:
+    """Get the number of stones needed to win based on board size."""
+    if cols <= 12:
+        return 4
+    elif cols <= 14:
+        return 5
+    else:
+        return 6
 
 def top_score_row() -> int:
     return 2
@@ -151,9 +192,11 @@ def compute_final_scores(board:List[List[Optional[Piece]]],
     If remaining_times provided (dict with keys 'circle' and 'square' containing remaining time),
     then if one player's clock is <= 0 and the other player's clock > 0 the latter is declared winner.
     Implements the scoring rules from the spec:
-      - Victory: winner gets 100 - (n_lose + m_lose/10), loser gets (n_lose + m_lose/10)
+      - Victory: Total Score = 1_[Win] * 100 + W * (1_[Lose] - 1_[Win]) * (n_Lose + m_Lose/n_total)
+        where W = 10 for 13x12, W = 8 for 15x14, W = 6.5 for 17x16
+        and n_total = total pieces per player (12, 14, or 16)
       - Draw: each player gets DrawScore (30) + MarginScore/4
-        where MarginScore = 39 + ((n_self + m_self/10) - (n_opp + m_opp/10))
+        where MarginScore = 39 + ((n_self + m_self/n_total) - (n_opp + m_opp/n_total))
     """
     # If a remaining_times dict is passed and no winner was set, derive winner from clocks
     if remaining_times is not None and winner is None:
@@ -166,6 +209,17 @@ def compute_final_scores(board:List[List[Optional[Piece]]],
                 winner = 'circle'
             # if both <= 0 or both > 0 -> leave winner as-is (None or previously set)
 
+    # Determine W and n_total based on board size
+    if cols <= 12:
+        W = 10.0
+        n_total = 12
+    elif cols <= 14:
+        W = 8.0
+        n_total = 14
+    else:
+        W = 6.5
+        n_total = 16
+
     # helper to obtain n and m for a player or opponent
     def nm_for(player):
         n = count_scoring_pieces(board, player, rows, cols, score_cols)
@@ -176,7 +230,7 @@ def compute_final_scores(board:List[List[Optional[Piece]]],
     if winner in ("circle", "square"):
         loser = opponent(winner)
         n_loser, m_loser = nm_for(loser)
-        loser_score = float(n_loser) + float(m_loser) / 10.0
+        loser_score = W * (float(n_loser) + float(m_loser) / float(n_total))
         winner_score = 100.0 - loser_score
         scores[winner] = winner_score
         scores[loser] = loser_score
@@ -186,7 +240,7 @@ def compute_final_scores(board:List[List[Optional[Piece]]],
         for player in ("circle", "square"):
             n_self, m_self = nm_for(player)
             n_opp, m_opp = nm_for(opponent(player))
-            margin = 39.0 + ((float(n_self) + float(m_self)/10.0) - (float(n_opp) + float(m_opp)/10.0))
+            margin = 39.0 + ((float(n_self) + float(m_self)/float(n_total)) - (float(n_opp) + float(m_opp)/float(n_total)))
             total = DRAW_SCORE + margin / 4.0
             scores[player] = total
     return scores
@@ -298,16 +352,16 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         if piece is None or piece.owner != player: return False, "invalid piece"
         if board[ty][tx] is None:
             board[ty][tx]=piece; board[fy][fx]=None; return True, "moved"
-        # pushed = move.get("pushed_to")
-        # if not pushed: return False, "destination occupied; pushed_to required"
-        # ptx,pty = int(pushed[0]), int(pushed[1])
-        # dx = tx - fx; dy = ty - fy
-        # if (ptx,pty) != (tx+dx, ty+dy): return False, "invalid pushed_to"
-        # if not in_bounds(ptx,pty,rows,cols): return False, "oob"
-        # if is_opponent_score_cell(ptx,pty,player,rows,cols,score_cols): return False, "can't push into opponent score"
-        # if board[pty][ptx] is not None: return False, "pushed_to not empty"
-        # board[pty][ptx] = board[ty][tx]; board[ty][tx] = piece; board[fy][fx] = None
-        # return True, "move+push applied"
+        pushed = move.get("pushed_to")
+        if not pushed: return False, "destination occupied; pushed_to required"
+        ptx,pty = int(pushed[0]), int(pushed[1])
+        dx = tx - fx; dy = ty - fy
+        if (ptx,pty) != (tx+dx, ty+dy): return False, "invalid pushed_to"
+        if not in_bounds(ptx,pty,rows,cols): return False, "oob"
+        if is_opponent_score_cell(ptx,pty,player,rows,cols,score_cols): return False, "can't push into opponent score"
+        if board[pty][ptx] is not None: return False, "pushed_to not empty"
+        board[pty][ptx] = board[ty][tx]; board[ty][tx] = piece; board[fy][fx] = None
+        return True, "move+push applied"
 
     elif action == "push":
         fr = move.get("from"); to = move.get("to"); pushed = move.get("pushed_to")
@@ -323,7 +377,7 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         pushed_player = board[ty][tx].owner if board[ty][tx] else None
         if (is_opponent_score_cell(tx,ty,player,rows,cols,score_cols) or
             is_opponent_score_cell(px,py,pushed_player,rows,cols,score_cols)):
-            return False, f"push would enter opponent score cell, {tx,ty} or {px,py}"
+            return False, "push would enter opponent score cell"
 
         piece = board[fy][fx]
         if piece is None or piece.owner != player:
@@ -340,7 +394,7 @@ def validate_and_apply_move(board:List[List[Optional[Piece]]],
         info = compute_valid_targets(board, fx, fy, player, rows, cols, score_cols)
         valid_pairs = info['pushes']
         if ((tx,ty), (px,py)) not in valid_pairs:
-            return False, f"push pair invalid, {tx,ty} to {px,py} not in {valid_pairs}"
+            return False, "push pair invalid"
 
         board[py][px] = board[ty][tx]  # enemy goes to pushed_to
         board[ty][tx] = board[fy][fx]  # mover goes into enemy's cell
@@ -431,7 +485,7 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
                         else:
                             # moves to push the stone pieces (can push self and opponent pieces both)
                             px,py = nx+dx, ny+dy
-                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,p.owner,rows,cols,score_cols):
+                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,target.owner,rows,cols,score_cols):
                                 moves.append({"action":"push","from":[x,y],"to":[nx,ny],"pushed_to":[px,py]})
                 # flips
                 for ori in ("horizontal","vertical"):
@@ -454,7 +508,7 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
                         else:
                             # moves to push the stone pieces (can push self and opponent pieces both)
                             px,py = nx+dx, ny+dy
-                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,p.owner,rows,cols,score_cols):
+                            if in_bounds(px,py,rows,cols) and board[py][px] is None and not is_opponent_score_cell(px,py,target.owner,rows,cols,score_cols):
                                 moves.append({"action":"push","from":[x,y],"to":[nx,ny],"pushed_to":[px,py]})
                 # flip to stone side
                 moves.append({"action":"flip","from":[x,y]})
@@ -467,6 +521,7 @@ def generate_all_moves(board:List[List[Optional[Piece]]],
 # ---------------- Win check ----------------
 def check_win(board:List[List[Optional[Piece]]], rows:int, cols:int, score_cols:List[int]) -> Optional[str]:
     top = top_score_row(); bot = bottom_score_row(rows)
+    win_count = get_win_count(cols)  # Dynamic win count based on board size
     ccount=0; scount=0
     for x in score_cols:
         if in_bounds(x, top, rows, cols):
@@ -475,8 +530,8 @@ def check_win(board:List[List[Optional[Piece]]], rows:int, cols:int, score_cols:
         if in_bounds(x, bot, rows, cols):
             q = board[bot][x]
             if q and q.owner=="square" and q.side=="stone": scount+=1
-    if ccount >= WIN_COUNT: return "circle"
-    if scount >= WIN_COUNT: return "square"
+    if ccount >= win_count: return "circle"
+    if scount >= win_count: return "square"
     return None
 
 # ---------------- ASCII for CLI ----------------
@@ -767,6 +822,10 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
     game_over = False
 
     turn_start = time.time()
+    
+    # Stalemate detection: track board states after every 4 moves (2 per player)
+    board_state_history = []
+    moves_since_last_check = 0
 
     while True:
         clock.tick(FPS)
@@ -803,17 +862,39 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                     ok, info = validate_and_apply_move(board, move, current, rows, cols, score_cols)
                     msg = f"AI {current}: {info}"
                     if ok:
+                        moves_since_last_check += 1
                         w = check_win(board, rows, cols, score_cols)
                         if w: winner = w; msg = f"{w.title()} wins!"; game_over = True
+                        
+                        # Check for stalemate after every 4 moves (2 per player)
+                        if not game_over and moves_since_last_check >= 4:
+                            current_state = board_to_hash(board)
+                            board_state_history.append(current_state)
+                            moves_since_last_check = 0
+                            
+                            # Check if current state has appeared 3 times consecutively
+                            if len(board_state_history) >= 3:
+                                if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                    winner = None
+                                    game_over = True
+                                    msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                    print("Stalemate: Board state repeated 3 times consecutively.")
+                        
                         current = opponent(current)
                         selected=None; highlights=set(); action_mode=None; push_stage=None; push_candidate=None
                         turn_start = time.time()  # NEW: reset timer when switching to next (human) turn
                     else:
-                        current = opponent(current)
-                        turn_start = time.time()
+                        # Invalid move: opponent wins immediately
+                        winner = opponent(current)
+                        game_over = True
+                        msg = f"INVALID MOVE by {current.title()}! {winner.title()} wins!"
+                        print(f"Invalid move by {current}: {info}")
                 else:
-                    current = opponent(current)
-                    turn_start = time.time()
+                    # No move returned: opponent wins immediately
+                    winner = opponent(current)
+                    game_over = True
+                    msg = f"NO MOVE by {current.title()}! {winner.title()} wins!"
+                    print(f"No move returned by {current}")
             draw_board(screen, board, rows, cols, score_cols, selected, highlights, msg, timers, current)
             turn += 1
             if turn > 1000:
@@ -850,8 +931,24 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                         ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                         msg = info
                         if ok:
+                            moves_since_last_check += 1
                             w = check_win(board, rows, cols, score_cols)
                             if w: winner=w; msg = f"{w.title()} wins!"; game_over = True
+                            
+                            # Check for stalemate after every 4 moves (2 per player)
+                            if not game_over and moves_since_last_check >= 4:
+                                current_state = board_to_hash(board)
+                                board_state_history.append(current_state)
+                                moves_since_last_check = 0
+                                
+                                # Check if current state has appeared 3 times consecutively
+                                if len(board_state_history) >= 3:
+                                    if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                        winner = None
+                                        game_over = True
+                                        msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                        print("Stalemate: Board state repeated 3 times consecutively.")
+                            
                             current = opponent(current); selected=None; highlights=set(); action_mode=None
                     else:
                         msg = "Rotate needs selected river piece"
@@ -863,16 +960,48 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                         ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                         msg = info
                         if ok:
+                            moves_since_last_check += 1
                             w = check_win(board, rows, cols, score_cols)
                             if w: winner=w; msg = f"{w.title()} wins!"; game_over = True
+                            
+                            # Check for stalemate after every 4 moves (2 per player)
+                            if not game_over and moves_since_last_check >= 4:
+                                current_state = board_to_hash(board)
+                                board_state_history.append(current_state)
+                                moves_since_last_check = 0
+                                
+                                # Check if current state has appeared 3 times consecutively
+                                if len(board_state_history) >= 3:
+                                    if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                        winner = None
+                                        game_over = True
+                                        msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                        print("Stalemate: Board state repeated 3 times consecutively.")
+                            
                             current = opponent(current); selected=None; highlights=set(); action_mode=None
                     elif ev.key == pygame.K_f:
                         m={"action":"flip","from":[sx,sy]}
                         ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                         msg = info
                         if ok:
+                            moves_since_last_check += 1
                             w = check_win(board, rows, cols, score_cols)
                             if w: winner=w; msg = f"{w.title()} wins!"; game_over = True
+                            
+                            # Check for stalemate after every 4 moves (2 per player)
+                            if not game_over and moves_since_last_check >= 4:
+                                current_state = board_to_hash(board)
+                                board_state_history.append(current_state)
+                                moves_since_last_check = 0
+                                
+                                # Check if current state has appeared 3 times consecutively
+                                if len(board_state_history) >= 3:
+                                    if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                        winner = None
+                                        game_over = True
+                                        msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                        print("Stalemate: Board state repeated 3 times consecutively.")
+                            
                             current = opponent(current); selected=None; highlights=set(); action_mode=None
 
             if ev.type == pygame.MOUSEBUTTONDOWN and ev.button==1:
@@ -914,8 +1043,24 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                             ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                             msg = info
                             if ok:
+                                moves_since_last_check += 1
                                 w = check_win(board,rows,cols,score_cols)
                                 if w: winner=w; msg=f"{w.title()} wins!"; game_over=True
+                                
+                                # Check for stalemate after every 4 moves (2 per player)
+                                if not game_over and moves_since_last_check >= 4:
+                                    current_state = board_to_hash(board)
+                                    board_state_history.append(current_state)
+                                    moves_since_last_check = 0
+                                    
+                                    # Check if current state has appeared 3 times consecutively
+                                    if len(board_state_history) >= 3:
+                                        if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                            winner = None
+                                            game_over = True
+                                            msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                            print("Stalemate: Board state repeated 3 times consecutively.")
+                                
                                 current = opponent(current)
                                 selected=None; highlights=set(); action_mode=None
                                 push_stage=None; push_candidate=None
@@ -949,8 +1094,24 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                                     msg=info
                                     push_stage=None; push_candidate=None; highlights=set(); action_mode=None
                                     if ok:
+                                        moves_since_last_check += 1
                                         w = check_win(board,rows,cols,score_cols)
                                         if w: winner=w; msg=f"{w.title()} wins!"; game_over=True
+                                        
+                                        # Check for stalemate after every 4 moves (2 per player)
+                                        if not game_over and moves_since_last_check >= 4:
+                                            current_state = board_to_hash(board)
+                                            board_state_history.append(current_state)
+                                            moves_since_last_check = 0
+                                            
+                                            # Check if current state has appeared 3 times consecutively
+                                            if len(board_state_history) >= 3:
+                                                if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                                    winner = None
+                                                    game_over = True
+                                                    msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                                    print("Stalemate: Board state repeated 3 times consecutively.")
+                                        
                                         current = opponent(current)
                                         selected=None
                                         turn_start = time.time()  # NEW
@@ -962,8 +1123,24 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                             ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                             msg=info
                             if ok:
+                                moves_since_last_check += 1
                                 w = check_win(board,rows,cols,score_cols)
                                 if w: winner=w; msg=f"{w.title()} wins!"; game_over=True
+                                
+                                # Check for stalemate after every 4 moves (2 per player)
+                                if not game_over and moves_since_last_check >= 4:
+                                    current_state = board_to_hash(board)
+                                    board_state_history.append(current_state)
+                                    moves_since_last_check = 0
+                                    
+                                    # Check if current state has appeared 3 times consecutively
+                                    if len(board_state_history) >= 3:
+                                        if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                            winner = None
+                                            game_over = True
+                                            msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                            print("Stalemate: Board state repeated 3 times consecutively.")
+                                
                                 current = opponent(current)
                                 selected=None; action_mode=None
                                 turn_start = time.time()  # NEW
@@ -981,8 +1158,24 @@ def run_gui(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                             ok,info = validate_and_apply_move(board,m,current,rows,cols,score_cols)
                             msg=info
                             if ok:
+                                moves_since_last_check += 1
                                 w = check_win(board,rows,cols,score_cols)
                                 if w: winner=w; msg=f"{w.title()} wins!"; game_over=True
+                                
+                                # Check for stalemate after every 4 moves (2 per player)
+                                if not game_over and moves_since_last_check >= 4:
+                                    current_state = board_to_hash(board)
+                                    board_state_history.append(current_state)
+                                    moves_since_last_check = 0
+                                    
+                                    # Check if current state has appeared 3 times consecutively
+                                    if len(board_state_history) >= 3:
+                                        if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                                            winner = None
+                                            game_over = True
+                                            msg = "Stalemate detected (board repeated 3 times). Game ends in a draw!"
+                                            print("Stalemate: Board state repeated 3 times consecutively.")
+                                
                                 current = opponent(current)
                                 selected=None; highlights=set(); action_mode=None
                                 turn_start = time.time()  # NEW
@@ -1033,6 +1226,10 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
     
     # Timers (seconds) - ADDED
     timers = {"circle": time_per_player, "square": time_per_player}  # ADDED
+    
+    # Stalemate detection: track board states after every 4 moves (2 per player)
+    board_state_history = []
+    moves_since_last_check = 0
 
     while True:
         print(board_to_ascii(board, rows, cols, score_cols))
@@ -1074,24 +1271,19 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
                 break
 
             if move is None:
-                print(f"AI {current} has no moves; pass")
-                current = opponent(current)
-                turn += 1
-                if turn > 1000:
-                    print("Turn limit reached -> draw"); break
-                # do not count the "press enter to continue" as clock time; skip it
-                input("\nPress Enter to continue...")  # keep for readability
-                continue
+                print(f"AI {current} returned no move - INVALID!")
+                winner = opponent(current)
+                print(f"{current.title()} loses due to no move. {winner.title()} wins!")
+                break
             ok,msg = validate_and_apply_move(board, move, current, rows, cols, score_cols)
             print(f"AI {current} -> {move}")
             print(f"Result: {msg}")
             if not ok:
-                current = opponent(current)
-                turn += 1
-                if turn > 1000:
-                    print("Turn limit reached -> draw"); break
-                input("\nPress Enter to continue...")
-                continue
+                winner = opponent(current)
+                print(f"{current.title()} made invalid move. {winner.title()} wins!")
+                break
+            else:
+                moves_since_last_check += 1
         else:
             # Human: measure time spent entering the move so the timer decreases
             print("Commands:")
@@ -1128,6 +1320,8 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
             print(f"Result: {msg}")
             if not ok:
                 continue
+            else:
+                moves_since_last_check += 1
             
         # after a successful move / AI move attempt, check board win
         w = check_win(board, rows, cols, score_cols)
@@ -1135,6 +1329,20 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
             winner = w
             print(f"\n🎉 WINNER: {w.upper()} 🎉")
             break
+        
+        # Check for stalemate after every 4 moves (2 per player)
+        if moves_since_last_check >= 4:
+            current_state = board_to_hash(board)
+            board_state_history.append(current_state)
+            moves_since_last_check = 0
+            
+            # Check if current state has appeared 3 times consecutively
+            if len(board_state_history) >= 3:
+                if (board_state_history[-1] == board_state_history[-2] == board_state_history[-3]):
+                    winner = None
+                    print("\n⚠️  STALEMATE: Board state repeated 3 times consecutively.")
+                    print("Game ends in a draw!")
+                    break
 
         # next player's turn
         current = opponent(current)
@@ -1157,122 +1365,34 @@ def run_cli(mode:str, circle_strategy:str, square_strategy:str, load_file:Option
         print("\nGame ended in a draw.")
     print(f"Final Scores -> Circle: {final_scores['circle']:.1f} | Square: {final_scores['square']:.1f}\n")
 
-# ---------------- Headless simulation runner (no pygame) ----------------
-def run_sim(circle_strategy:str, square_strategy:str, rows:int, cols:int, time_per_player:float):
-    """
-    Run a headless AI-vs-AI match with identical logic to the GUI loop
-    (timers, move application, win/timeout checks) but without any pygame
-    rendering. Returns a detailed result dictionary.
-    """
-    score_cols = score_cols_for(cols)
-    board = default_start_board(rows, cols)
-
-    # Instantiate agents
-    agent_circle = get_agent("circle", circle_strategy)
-    agent_square = get_agent("square", square_strategy)
-
-    timers = {"circle": time_per_player, "square": time_per_player}
-    current = "circle"
-    winner = None
-    turn = 0
-    invalid_moves_circle = 0
-    invalid_moves_square = 0
-    is_timeout = None
-
-    while True:
-        # Timeout checks before turn
-        if timers["circle"] <= 0 and timers["square"] > 0:
-            winner = "square"; is_timeout = circle_strategy; break
-        if timers["square"] <= 0 and timers["circle"] > 0:
-            winner = "circle"; is_timeout = square_strategy; break
-        if timers["circle"] <= 0 and timers["square"] <= 0:
-            winner = None; is_timeout = "both"; break
-
-        # AI turn
-        ai_start = time.time()
-        agent = agent_circle if current == "circle" else agent_square
-        move = agent.choose(board, rows, cols, score_cols, timers[current], timers[opponent(current)])
-        ai_elapsed = time.time() - ai_start
-        timers[current] -= ai_elapsed
-
-        # Post-think timeout
-        if timers[current] <= 0:
-            winner = opponent(current)
-            is_timeout = circle_strategy if current == "circle" else square_strategy
-            break
-
-        if move:
-            ok, _info = validate_and_apply_move(board, move, current, rows, cols, score_cols)
-            if ok:
-                w = check_win(board, rows, cols, score_cols)
-                if w:
-                    winner = w
-                    break
-                current = opponent(current)
-            else:
-                # Invalid move -> pass turn (mirrors GUI's fallback of switching turn)
-                if current == "circle":
-                    invalid_moves_circle += 1
-                else:
-                    invalid_moves_square += 1
-                current = opponent(current)
-        else:
-            # No move -> pass turn
-            current = opponent(current)
-
-        turn += 1
-        if turn > 1000:
-            # Same turn cap as GUI loop
-            break
-
-    final_scores = compute_final_scores(
-        board, winner, rows, cols, score_cols,
-        remaining_times={"circle": timers["circle"], "square": timers["square"]}
-    )
-    
-    # Determine winner strategy name
-    winner_strategy = None
-    if winner == "circle":
-        winner_strategy = circle_strategy
-    elif winner == "square":
-        winner_strategy = square_strategy
-    else:
-        winner_strategy = "draw"
-    
-    result = {
-        "circle": circle_strategy,
-        circle_strategy: round(final_scores["circle"], 1),
-        "square": square_strategy, 
-        square_strategy: round(final_scores["square"], 1),
-        "winner": winner_strategy,
-        "is_timeout": is_timeout,
-        "invalid_moves_circle": invalid_moves_circle,
-        "invalid_moves_square": invalid_moves_square
-    }
-    
-    print(result, flush=True)
-    return result
-
 # ---------------- Entrypoint ----------------
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["hvh","hvai","aivai"], default="hvai")
-    ap.add_argument("--circle", choices=["random","student","student_cpp", "aggressive", "neutral", "defensive"], default="random")
-    ap.add_argument("--square", choices=["random","student","student_cpp", "aggressive", "neutral", "defensive"], default="random")
+    ap.add_argument("--circle", choices=["random","student","student_cpp"], default="random")
+    ap.add_argument("--square", choices=["random","student","student_cpp"], default="random")
     ap.add_argument("--load", default=None)
     ap.add_argument("--nogui", action="store_true")
     ap.add_argument("--time", type=float, default=1.0, help="Time per player in minutes (default: 1.0)")
+    ap.add_argument("--board-size", choices=["small", "medium", "large"], default="small", 
+                    help="Board size: small (13x12, 12 pieces), medium (15x14, 14 pieces), large (17x16, 16 pieces)")
     args = ap.parse_args()
 
-    rows = DEFAULT_ROWS; cols = DEFAULT_COLS
+    # Determine board dimensions based on size
+    if args.board_size == "small":
+        rows, cols = 13, 12  # Current default: 13 rows x 12 cols
+    elif args.board_size == "medium":
+        rows, cols = 15, 14  # Medium: 15 rows x 14 cols
+    elif args.board_size == "large":
+        rows, cols = 17, 16  # Large: 17 rows x 16 cols
+    else:
+        rows = DEFAULT_ROWS; cols = DEFAULT_COLS
     time_per_player = args.time * 60  # Convert minutes to seconds
 
     if args.nogui:
-        # run_cli(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
-        run_sim(args.circle, args.square, rows, cols, time_per_player)
+        run_cli(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
     else:
         run_gui(args.mode, args.circle, args.square, args.load, rows, cols, time_per_player)
 
 if __name__=="__main__":
     main()
-
