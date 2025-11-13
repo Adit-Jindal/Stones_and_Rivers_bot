@@ -252,7 +252,7 @@ namespace gen {
         const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
         for (auto [dx,dy] : dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) && util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
 
             const Cell& target = board[ny][nx];
 
@@ -291,7 +291,7 @@ namespace gen {
         
         for (auto [dx,dy] : allowed_dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) && util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
             
             const Cell& target = board[ny][nx];
             
