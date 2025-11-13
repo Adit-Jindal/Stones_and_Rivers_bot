@@ -14,3 +14,9 @@ struct Move {
     std::vector<int> pushed_to;
     std::string orientation;
 };
+
+struct Candidate {
+    double static_score;  // Heuristic evaluation
+    Move move;            // The move itself
+    Board next_board;     // Resulting board state
+};

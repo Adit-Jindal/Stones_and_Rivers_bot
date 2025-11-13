@@ -252,13 +252,18 @@ namespace gen {
         const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
         for (auto [dx,dy] : dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols) || util::is_own_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            int px=nx+dx, py=ny+dy;
+            const Cell& pushed_piece = board[ny][nx];
+            if (!util::in_bounds(nx,ny,rows,cols)) continue;
+            if (util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (util::get_or(pushed_piece,"owner")==player && util::is_opponent_score_cell(px,py,player,rows,cols,score_cols)) continue;
+            if (util::get_or(pushed_piece,"owner")!=player && util::is_own_score_cell(px,py,player,rows,cols,score_cols)) continue;
+                
 
             const Cell& target = board[ny][nx];
 
             if (util::is_empty(target)|| util::get_or(target,"side")!="stone") continue;
 
-            int px=nx+dx, py=ny+dy;
             if (!util::in_bounds(px,py,rows,cols)) continue;
 
             if (util::is_empty(board[py][px])) {
@@ -274,6 +279,37 @@ namespace gen {
         }
         return moves;
     }
+    // inline std::vector<Move> get_stone_push_moves(const Board& board, int x, int y, const std::string& player, int rows, int cols, const std::vector<int>& score_cols){
+    //     std::vector<Move> moves;
+    //     const Cell& piece = board[y][x];
+    //     if (util::is_empty(piece) || util::get_or(piece,"owner")!=player || util::get_or(piece,"side")!="stone") return moves;
+        
+    //     const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
+        
+    //     for (auto [dx,dy] : dirs){
+    //         int nx=x+dx, ny=y+dy;
+    //         if (!util::in_bounds(nx,ny,rows,cols)) continue;
+            
+    //         const Cell& target = board[ny][nx];
+    //         // Must have a stone at adjacent position
+    //         if (util::is_empty(target) || util::get_or(target,"side")!="stone") continue;
+            
+    //         int px=nx+dx, py=ny+dy;
+    //         if (!util::in_bounds(px,py,rows,cols)) continue;
+            
+    //         // Destination must be empty
+    //         if (!util::is_empty(board[py][px])) continue;
+            
+    //         // CRITICAL FIX: Cannot push ANY piece into opponent's scoring area
+    //         // This applies to both your pieces and opponent's pieces
+    //         if (util::is_opponent_score_cell(px,py,player,rows,cols,score_cols)) continue;
+            
+    //         // Valid push move
+    //         moves.push_back({"push",{x,y},{nx,ny},{px,py}, ""});
+    //     }
+        
+    //     return moves;
+    // }
 
     inline std::vector<Move> get_river_push_moves(const Board& board,int x,int y,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
         std::vector<Move> moves;
@@ -291,7 +327,7 @@ namespace gen {
         
         for (auto [dx,dy] : allowed_dirs){
             int nx=x+dx, ny=y+dy;
-            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols) || util::is_own_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
+            if (!util::in_bounds(nx,ny,rows,cols) || util::is_opponent_score_cell(nx,ny,player,rows,cols,score_cols)) continue;
             
             const Cell& target = board[ny][nx];
             
@@ -307,9 +343,11 @@ namespace gen {
             while (true) {
                 push_x += dx;
                 push_y += dy;
+                const Cell& pushed_piece = board[ny][nx];
                 
                 if (!util::in_bounds(push_x,push_y,rows,cols)) break;
-                if (util::is_opponent_score_cell(push_x,push_y,player,rows,cols,score_cols)) break;
+                if (util::get_or(pushed_piece,"owner")==player && util::is_opponent_score_cell(push_x,push_y,player,rows,cols,score_cols)) break;
+                if (util::get_or(pushed_piece,"owner")!=player && util::is_own_score_cell(push_x,push_y,player,rows,cols,score_cols)) break;
                 
                 const Cell& dest_cell = board[push_y][push_x];
                 
@@ -1286,11 +1324,7 @@ class StudentAgent {
             std::vector<std::pair<Move, double>> move_static_evals;
 
             // Phase 1: Quick evaluation of all moves for ordering
-            struct Candidate {
-                double static_score;  // Heuristic evaluation
-                Move move;            // The move itself
-                Board next_board;     // Resulting board state
-            };
+           
             
             std::vector<Candidate> candidates;
             candidates.reserve(moves.size());
@@ -1316,7 +1350,7 @@ class StudentAgent {
                     });
 
             // Apply beam search: only consider top N moves to reduce branching
-            candidates = select_beam_with_focus(candidates, 20, false, focus_x, focus_y);
+            candidates = select_beam_with_focus(candidates, 20, false);
             // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_)); // 15+5 for odd, else 5
 
             // Create root node for logging if enabled
@@ -1449,7 +1483,7 @@ class StudentAgent {
      */
     void record_state(const Board& board) {
         std::string hash = eval::hash_board_simple(board, side_);
-        if (std::find(board_hist.begin(), board_hist.end(), h) == board_hist.end()) {
+        if (std::find(board_hist_.begin(), board_hist_.end(), hash) == board_hist_.end()) {
             board_hist_.push_back(hash);
         }
         
@@ -1489,20 +1523,19 @@ class StudentAgent {
         return best_move;
     }
 
-    inline std::vector<MoveScore> select_beam_with_focus(
-        const std::vector<MoveScore>& all_moves,
+    inline std::vector<Candidate> select_beam_with_focus(
+        const std::vector<Candidate>& all_moves,
         int beam_width = 20,
         bool focus_mode = false,
         int focus_x = -1,
-        int focus_y = -1)
+        int focus_y = -1 )
     {
-        std::vector<MoveScore> selected;
+        std::vector<Candidate> selected;
         if (all_moves.empty()) return selected;
 
         // Sort all moves by score descending
-        std::vector<MoveScore> sorted = all_moves;
-        std::sort(sorted.begin(), sorted.end(),
-                [](const MoveScore& a, const MoveScore& b) { return a.score > b.score; });
+        std::vector<Candidate> sorted = all_moves;
+        std::sort(sorted.begin(), sorted.end(),[](const Candidate& a, const Candidate& b) { return a.static_score > b.static_score; });
 
         // 1. Always pick top 10 by score
         int primary_limit = std::min<int>(10, sorted.size());
@@ -1527,8 +1560,8 @@ class StudentAgent {
                 bool affects_focus =
                     near_focus(f[0], f[1]) ||
                     near_focus(t[0], t[1]) ||
-                    (mv.move.pushed_to.has_value() &&
-                    near_focus(mv.move.pushed_to->at(0), mv.move.pushed_to->at(1)));
+                    (mv.move.pushed_to.size()>0 &&
+                    near_focus(mv.move.pushed_to.at(0), mv.move.pushed_to.at(1)));
 
                 if (affects_focus) {
                     selected.push_back(mv);
@@ -1643,11 +1676,6 @@ class StudentAgent {
         // Sort moves by static evaluation to improve alpha-beta pruning
         // Better moves examined first → more cutoffs → faster search
         
-        struct Candidate {
-            double static_score;
-            Move move;
-            Board next_board;
-        };
         
         std::vector<Candidate> candidates;
         candidates.reserve(moves.size());
@@ -1681,7 +1709,7 @@ class StudentAgent {
                   });
 
         // Apply beam search: limit branching factor
-        candidates = select_beam_with_focus(candidates, 20, false, focus_x, focus_y);
+        candidates = select_beam_with_focus(candidates, 20, false);
         // candidates.resize(std::min(candidates.size(), ((depth%2)*15)+beam_width_));
 
         // ==================== Recursive Search ====================
