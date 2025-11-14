@@ -487,9 +487,26 @@ namespace eval {
         return count;
     }
 
+    inline int count_rivers_in_scoring_area(const Board& board, const std::string& player,
+                                             int rows, int cols, const std::vector<int>& score_cols) {
+        int count = 0;
+        int target_row = (player == "circle" ? util::top_score_row() : util::bottom_score_row(rows));
+        
+        for (int x : score_cols) {
+            const Cell& c = board[target_row][x];
+            if (!util::is_empty(c) && 
+                util::get_or(c, "owner") == player && 
+                util::get_or(c, "side") == "river") {
+                count++;
+            }
+        }
+        return count;
+    }
+
     inline double eval_scoring_area(const Board& board, const std::string& player,
                                      int rows, int cols, const std::vector<int>& score_cols) {
-        return static_cast<double>(count_stones_in_scoring_area(board, player, rows, cols, score_cols));
+        return static_cast<double>(count_stones_in_scoring_area(board, player, rows, cols, score_cols)+
+                                   0.6*count_rivers_in_scoring_area(board, player, rows, cols, score_cols));
     }
 
     inline double eval_scoring_proximity(const Board& board, const std::string& player,
@@ -509,7 +526,7 @@ namespace eval {
             for (int x = 0; x < cols; x++) {
                 const Cell& p = board[y][x];
                 if (util::is_empty(p) || util::get_or(p, "owner") != player) continue;
-                if (util::get_or(p, "side") != "stone") continue;
+                // if (util::get_or(p, "side") != "stone") continue;
                 
                 // 1-move threats: stones adjacent to SA
                 for (auto [dx, dy] : dirs) {
@@ -932,17 +949,17 @@ namespace eval {
         std::string opp = util::opponent_of(me);
         
         // Determine game stage
-        int total_scored = count_stones_in_scoring_area(board, "circle", rows, cols, score_cols)
-                         + count_stones_in_scoring_area(board, "square", rows, cols, score_cols);
+        int total_scored = count_stones_in_scoring_area(board,me, rows, cols, score_cols)+count_rivers_in_scoring_area(board,me, rows, cols, score_cols)+
+                           count_stones_in_scoring_area(board,opp, rows, cols, score_cols)+count_rivers_in_scoring_area(board,opp, rows, cols, score_cols);
         int required_to_win = score_cols.size();
         
         enum Stage { EARLY, MID, LATE, CRITICAL };
         Stage stage;
         if (total_scored == 0) {
             stage = EARLY;
-        } else if (total_scored < required_to_win / 2) {
+        } else if (total_scored < required_to_win) {
             stage = MID;
-        } else if (total_scored < required_to_win - 1) {
+        } else if (total_scored < 2*required_to_win - 2) {
             stage = LATE;
         } else {
             stage = CRITICAL;
@@ -953,44 +970,44 @@ namespace eval {
         
         switch (stage) {
             case EARLY:
-                W_SCORING = 50000;    // Build position
-                W_PROXIMITY = 100;
-                W_MOBILITY = 50;
-                W_RIVERS = 400;     // Rivers crucial early
+                W_SCORING = 700000;    // Build position
+                W_PROXIMITY = 500;
+                W_MOBILITY = 40;
+                W_RIVERS = 100.5;     // Rivers crucial early
                 W_OPP_PROX = 30;
-                W_CLUSTER = 60;
-                W_DISTANCE = 20;
-                W_FLOW = 150;
+                W_CLUSTER = 90;
+                W_DISTANCE = 40;
+                W_FLOW = 50;
                 break;
             case MID:
-                W_SCORING = 50000;   // Scoring becomes important
-                W_PROXIMITY = 300;
-                W_MOBILITY = 40;
-                W_RIVERS = 300;
-                W_OPP_PROX = 50;
-                W_CLUSTER = 40;
-                W_DISTANCE = 25;
-                W_FLOW = 120;
+                W_SCORING = 500000;   // Scoring becomes important
+                W_PROXIMITY = 500;
+                W_MOBILITY = 30;
+                W_RIVERS = 80;
+                W_OPP_PROX = 30;
+                W_CLUSTER = 70;
+                W_DISTANCE = 30;
+                W_FLOW = 40;
                 break;
             case LATE:
-                W_SCORING = 60000;  // Race to win
-                W_PROXIMITY = 600;
+                W_SCORING = 600000;  // Race to win
+                W_PROXIMITY = 400;
                 W_MOBILITY = 20;
-                W_RIVERS = 150;
-                W_OPP_PROX = 70;
-                W_CLUSTER = 20;
+                W_RIVERS = 50;
+                W_OPP_PROX = 50;
+                W_CLUSTER = 40;
                 W_DISTANCE = 30;
-                W_FLOW = 80;
+                W_FLOW = 70;
                 break;
             case CRITICAL:
-                W_SCORING = 70000;  // Only scoring matters
-                W_PROXIMITY = 1000;
+                W_SCORING = 700000;  // Only scoring matters
+                W_PROXIMITY = 500;
                 W_MOBILITY = 10;
-                W_RIVERS = 50;
-                W_OPP_PROX = 80;
-                W_CLUSTER = 10;
-                W_DISTANCE = 15;
-                W_FLOW = 40;
+                W_RIVERS = 35;
+                W_OPP_PROX = 30;
+                W_CLUSTER = 40;
+                W_DISTANCE = 50;
+                W_FLOW = 20;
                 break;
         }
         
@@ -1044,7 +1061,7 @@ class StudentAgent {
             , depth_(3)
             , beam_width_(20)
             , max_history_(10)
-            , greedy_probability_(0.1)
+            , greedy_probability_(0.05)
             , move_count_(0)
         {
         }
