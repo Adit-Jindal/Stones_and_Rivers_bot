@@ -22,13 +22,13 @@ CMAKE_AR:FILEPATH=/usr/bin/ar
 
 //Choose the type of build, options are: None Debug Release RelWithDebInfo
 // MinSizeRel ...
-CMAKE_BUILD_TYPE:STRING=
+CMAKE_BUILD_TYPE:STRING=Release
 
 //Enable/Disable color output during build.
 CMAKE_COLOR_MAKEFILE:BOOL=ON
 
-//No help, variable specified on the command line.
-CMAKE_CXX_COMPILER:UNINITIALIZED=g++
+//CXX compiler
+CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++
 
 //A wrapper around 'ar' adding the appropriate '--plugin' option
 // for the GCC compiler
@@ -53,8 +53,8 @@ CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG
 //Flags used by the CXX compiler during RELWITHDEBINFO builds.
 CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=-O2 -g -DNDEBUG
 
-//No help, variable specified on the command line.
-CMAKE_C_COMPILER:UNINITIALIZED=gcc
+//C compiler
+CMAKE_C_COMPILER:FILEPATH=/usr/bin/cc
 
 //A wrapper around 'ar' adding the appropriate '--plugin' option
 // for the GCC compiler
@@ -223,10 +223,10 @@ PYBIND11_PYTHONLIBS_OVERWRITE:BOOL=ON
 PYBIND11_PYTHON_VERSION:STRING=
 
 //Path to a program.
-PYTHON_EXECUTABLE:FILEPATH=/home/nareshchand/miniconda3/bin/python
+PYTHON_EXECUTABLE:FILEPATH=/home/nareshchand/miniconda3/envs/stones_river/bin/python
 
 //Path to a library.
-PYTHON_LIBRARY:FILEPATH=/home/nareshchand/miniconda3/lib/libpython3.13.so
+PYTHON_LIBRARY:FILEPATH=/home/nareshchand/miniconda3/envs/stones_river/lib/libpython3.9.so
 
 //No help, variable specified on the command line.
 pybind11_DIR:UNINITIALIZED=/home/nareshchand/miniconda3/envs/stones_river/lib/python3.9/site-packages/pybind11/share/cmake/pybind11
@@ -391,29 +391,29 @@ CMAKE_UNAME:INTERNAL=/usr/bin/uname
 //ADVANCED property for variable: CMAKE_VERBOSE_MAKEFILE
 CMAKE_VERBOSE_MAKEFILE-ADVANCED:INTERNAL=1
 //Details about finding PYTHON
-FIND_PACKAGE_MESSAGE_DETAILS_PYTHON:INTERNAL=/home/nareshchand/miniconda3/bin/python3.13.5
+FIND_PACKAGE_MESSAGE_DETAILS_PYTHON:INTERNAL=/home/nareshchand/miniconda3/envs/stones_river/bin/python3.9.25
 //Details about finding PythonInterp
-FIND_PACKAGE_MESSAGE_DETAILS_PythonInterp:INTERNAL=[/home/nareshchand/miniconda3/bin/python][v3.13.5(3.8)]
+FIND_PACKAGE_MESSAGE_DETAILS_PythonInterp:INTERNAL=[/home/nareshchand/miniconda3/envs/stones_river/bin/python][v3.9.25(3.8)]
 //Test HAS_FLTO_AUTO
 HAS_FLTO_AUTO:INTERNAL=1
 //ADVANCED property for variable: PYTHON_EXECUTABLE
 PYTHON_EXECUTABLE-ADVANCED:INTERNAL=1
-PYTHON_INCLUDE_DIRS:INTERNAL=/home/nareshchand/miniconda3/include/python3.13
+PYTHON_INCLUDE_DIRS:INTERNAL=/home/nareshchand/miniconda3/envs/stones_river/include/python3.9
 PYTHON_IS_DEBUG:INTERNAL=0
-PYTHON_LIBRARIES:INTERNAL=/home/nareshchand/miniconda3/lib/libpython3.13.so
+PYTHON_LIBRARIES:INTERNAL=/home/nareshchand/miniconda3/envs/stones_river/lib/libpython3.9.so
 //ADVANCED property for variable: PYTHON_LIBRARY
 PYTHON_LIBRARY-ADVANCED:INTERNAL=1
 PYTHON_MODULE_DEBUG_POSTFIX:INTERNAL=
-PYTHON_MODULE_EXTENSION:INTERNAL=.cpython-313-x86_64-linux-gnu.so
+PYTHON_MODULE_EXTENSION:INTERNAL=.cpython-39-x86_64-linux-gnu.so
 PYTHON_MODULE_PREFIX:INTERNAL=
-PYTHON_VERSION:INTERNAL=3.13.5
+PYTHON_VERSION:INTERNAL=3.9.25
 PYTHON_VERSION_MAJOR:INTERNAL=3
-PYTHON_VERSION_MINOR:INTERNAL=13
+PYTHON_VERSION_MINOR:INTERNAL=9
 Python_ADDITIONAL_VERSIONS:INTERNAL=3.12;3.11;3.10;3.9;3.8
 //linker supports push/pop state
 _CMAKE_LINKER_PUSHPOP_STATE_SUPPORTED:INTERNAL=TRUE
 _PYBIND11_CROSSCOMPILING:INTERNAL=OFF
 _Python:INTERNAL=PYTHON
 //Directories where pybind11 and possibly Python headers are located
-pybind11_INCLUDE_DIRS:INTERNAL=/home/nareshchand/miniconda3/envs/stones_river/lib/python3.9/site-packages/pybind11/include;/home/nareshchand/miniconda3/include/python3.13
+pybind11_INCLUDE_DIRS:INTERNAL=/home/nareshchand/miniconda3/envs/stones_river/lib/python3.9/site-packages/pybind11/include;/home/nareshchand/miniconda3/envs/stones_river/include/python3.9
 

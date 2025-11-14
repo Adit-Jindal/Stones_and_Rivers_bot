@@ -506,7 +506,7 @@ namespace eval {
     inline double eval_scoring_area(const Board& board, const std::string& player,
                                      int rows, int cols, const std::vector<int>& score_cols) {
         return static_cast<double>(count_stones_in_scoring_area(board, player, rows, cols, score_cols)+
-                                   0.6*count_rivers_in_scoring_area(board, player, rows, cols, score_cols));
+                                   0.6*count_rivers_in_scoring_area(board, player, rows, cols, score_cols)); /////////////////////////////////////
     }
 
     inline double eval_scoring_proximity(const Board& board, const std::string& player,
@@ -949,17 +949,18 @@ namespace eval {
         std::string opp = util::opponent_of(me);
         
         // Determine game stage
-        int total_scored = count_stones_in_scoring_area(board,me, rows, cols, score_cols)+count_rivers_in_scoring_area(board,me, rows, cols, score_cols)+
-                           count_stones_in_scoring_area(board,opp, rows, cols, score_cols)+count_rivers_in_scoring_area(board,opp, rows, cols, score_cols);
+        int self_scored = count_stones_in_scoring_area(board,me, rows, cols, score_cols)+count_rivers_in_scoring_area(board,me, rows, cols, score_cols);
+        int opp_scored = count_stones_in_scoring_area(board,opp, rows, cols, score_cols)+count_rivers_in_scoring_area(board,opp, rows, cols, score_cols);
+        int total_scored = self_scored + opp_scored;
         int required_to_win = score_cols.size();
         
         enum Stage { EARLY, MID, LATE, CRITICAL };
-        Stage stage;
+        Stage stage; //////////////////////////////////////////////////////////////////////
         if (total_scored == 0) {
             stage = EARLY;
-        } else if (total_scored < required_to_win) {
+        } else if (self_scored>1 || opp_scored>1 || total_scored < required_to_win) {
             stage = MID;
-        } else if (total_scored < 2*required_to_win - 2) {
+        } else if (total_scored < 2*required_to_win - 2 || opp_scored>required_to_win - 2 || self_scored>required_to_win - 2) {
             stage = LATE;
         } else {
             stage = CRITICAL;
@@ -1000,7 +1001,7 @@ namespace eval {
                 W_FLOW = 70;
                 break;
             case CRITICAL:
-                W_SCORING = 700000;  // Only scoring matters
+                W_SCORING = 700000;  // Only scoring matters ////////////////////////////////////////
                 W_PROXIMITY = 500;
                 W_MOBILITY = 10;
                 W_RIVERS = 35;
@@ -1012,7 +1013,7 @@ namespace eval {
         }
         
         // Calculate components for me
-        double my_score =
+        double my_score = ((count_stones_in_scoring_area(board, me, rows, cols, score_cols) >= required_to_win) ? 2000000 : 0 )+
             W_SCORING * eval_scoring_area(board, me, rows, cols, score_cols) +
             W_PROXIMITY * eval_scoring_proximity(board, me, rows, cols, score_cols) +
             W_MOBILITY * eval_strategic_mobility(board, me, rows, cols, score_cols) +
@@ -1023,7 +1024,7 @@ namespace eval {
             W_FLOW * eval_river_flow_power(board, me, rows, cols, score_cols);
         
         // Calculate components for opponent
-        double opp_score =
+        double opp_score = ((count_stones_in_scoring_area(board, opp, rows, cols, score_cols) >= required_to_win) ? 1000000 : 0 )+
             W_SCORING * eval_scoring_area(board, opp, rows, cols, score_cols) +
             W_PROXIMITY * eval_scoring_proximity(board, opp, rows, cols, score_cols) +
             W_MOBILITY * eval_strategic_mobility(board, opp, rows, cols, score_cols) +
@@ -1078,6 +1079,7 @@ class StudentAgent {
                     return *mv;
                 }
             }
+            record_state(board);
 
             // Generate all legal moves for current position
             auto moves = gen::generate_all_moves(board, side_, rows, cols, score_cols);
@@ -1145,8 +1147,43 @@ class StudentAgent {
                 }
             }
 
+            // Avoid repeating last move if possible
+            // if (best_move == last_move_) {
+            //     for (auto c : candidates) {
+            //         if (c.move == best_move) {
+            //             candidates.erase(std::remove(candidates.begin(), candidates.end(), c), candidates.end());
+            //             break;
+            //         }
+            //     }
+            //     for (size_t i = 0; i < candidates.size(); ++i) {
+            //         double score = minimax_ab(
+            //             candidates[i].next_board,
+            //             opponent,
+            //             depth_ - 1,
+            //             rows, cols, score_cols,
+            //             alpha, beta,
+            //             candidates[i].move
+            //         );
+
+            //         // Update best move if this is better
+            //         if (score > best_score) {
+            //             best_score = score;
+            //             best_move = candidates[i].move;
+            //         }
+
+            //         // Update alpha for pruning
+            //         alpha = std::max(alpha, score);
+                    
+            //         // Beta cutoff
+            //         if (beta <= alpha) {
+            //             break;
+            //         }
+            //     }
+            // }
+            // last_move_ = best_move;
+
             // Update history and return best move
-            record_state(board);
+            // record_state(board);
             move_count_++;
             return best_move;
         }
@@ -1162,6 +1199,7 @@ class StudentAgent {
     double greedy_probability_;
     int move_count_;
     std::vector<std::string> board_hist_;
+    Move last_move_;
 
     double random01_() {
         std::uniform_real_distribution<double> dist(0.0, 1.0);
@@ -1177,6 +1215,10 @@ class StudentAgent {
         if (board_hist_.size() > max_history_) {
             board_hist_.erase(board_hist_.begin());
         }
+    }
+    bool check_previous_state(const Board& board) {
+        std::string hash = eval::hash_board_simple(board, side_);
+        return std::find(board_hist_.begin(), board_hist_.end(), hash) != board_hist_.end();
     }
 
     std::optional<Move> greedy_move(const Board& board, int rows, int cols, 
