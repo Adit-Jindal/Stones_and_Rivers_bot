@@ -69,7 +69,6 @@ namespace util {
         return (p=="circle" ? "square" : "circle");
     }
 
-
     inline bool is_opponent_score_cell(int x,int y,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
         if (player=="circle") {
             return (y==bottom_score_row(rows)) && (std::find(score_cols.begin(), score_cols.end(), x)!=score_cols.end());
@@ -108,7 +107,6 @@ namespace util {
         }
         return s;
     }
-
 
 } 
 
@@ -285,38 +283,7 @@ namespace gen {
         }
         return moves;
     }
-    // inline std::vector<Move> get_stone_push_moves(const Board& board, int x, int y, const std::string& player, int rows, int cols, const std::vector<int>& score_cols){
-    //     std::vector<Move> moves;
-    //     const Cell& piece = board[y][x];
-    //     if (util::is_empty(piece) || util::get_or(piece,"owner")!=player || util::get_or(piece,"side")!="stone") return moves;
-        
-    //     const std::vector<std::pair<int,int>> dirs{{1,0},{-1,0},{0,1},{0,-1}};
-        
-    //     for (auto [dx,dy] : dirs){
-    //         int nx=x+dx, ny=y+dy;
-    //         if (!util::in_bounds(nx,ny,rows,cols)) continue;
-            
-    //         const Cell& target = board[ny][nx];
-    //         // Must have a stone at adjacent position
-    //         if (util::is_empty(target) || util::get_or(target,"side")!="stone") continue;
-            
-    //         int px=nx+dx, py=ny+dy;
-    //         if (!util::in_bounds(px,py,rows,cols)) continue;
-            
-    //         // Destination must be empty
-    //         if (!util::is_empty(board[py][px])) continue;
-            
-    //         // CRITICAL FIX: Cannot push ANY piece into opponent's scoring area
-    //         // This applies to both your pieces and opponent's pieces
-    //         if (util::is_opponent_score_cell(px,py,player,rows,cols,score_cols)) continue;
-            
-    //         // Valid push move
-    //         moves.push_back({"push",{x,y},{nx,ny},{px,py}, ""});
-    //     }
-        
-    //     return moves;
-    // }
-
+    
     inline std::vector<Move> get_river_push_moves(const Board& board,int x,int y,const std::string& player,int rows,int cols,const std::vector<int>& score_cols){
         std::vector<Move> moves;
         const Cell& piece = board[y][x];
@@ -436,6 +403,7 @@ namespace gen {
 
 // ----------------------------- Simulation -----------------------------
 namespace sim {
+
     inline std::pair<bool, Board> apply_move(const Board& board, const Move& mv, const std::string& player, int rows, int cols, const std::vector<int>& score_cols){
         Board B = board;
 
@@ -518,10 +486,9 @@ namespace sim {
 
         return {false,board};
     }
+
 } 
 
-// ----------------------------- Evaluation -----------------------------
-//-----------------To be updated -----------------
 // ----------------------------- Evaluation -----------------------------
 namespace eval {
 
@@ -1266,9 +1233,9 @@ class StudentAgent {
             , greedy_probability_(0.1) // Chance to use greedy move (tunable parameter)
             , move_count_(0)
         {
-            // Configure logger for debugging
-            logger.output_dir = "./minimax_logs/";
-            logger.setTargetMove(10); // Log specific move number for analysis
+            // // Configure logger for debugging
+            // logger.output_dir = "./minimax_logs/";
+            // logger.setTargetMove(10); // Log specific move number for analysis
         }
 
         /**
@@ -1285,7 +1252,7 @@ class StudentAgent {
                     float current_player_time, float opponent_time)
         {
             // Initialize logging if enabled for this move
-            logger.incrementMoveCount();
+            // logger.incrementMoveCount();
             // if (logger.isEnabled()) {
             //     std::string board_ascii = util::board_to_ascii(board, rows, cols);
             //     logger.startNewTree(board_ascii);
@@ -1408,7 +1375,7 @@ class StudentAgent {
                         auto it = candidate_to_child_index.find(i);
                         if (it != candidate_to_child_index.end() && 
                             it->second < root_node->children.size()) {
-                            logger.markBestChild(root_node->children[it->second]);
+                            // logger.markBestChild(root_node->children[it->second]);
                         }
                     }
                 }
@@ -1440,11 +1407,11 @@ class StudentAgent {
                     }
                 }
                 
-                if (best_child) {
-                    logger.markBestChild(best_child);
-                }
+                // if (best_child) {
+                //     logger.markBestChild(best_child);
+                // }
                 
-                logger.exitNode(root_node, best_score);
+                // logger.exitNode(root_node, best_score);
             }
 
             // Export log file if enabled
@@ -1469,7 +1436,7 @@ class StudentAgent {
     size_t max_history_;                      // Max board states to remember
     double greedy_probability_;               // Probability of using greedy move (tunable)
     int move_count_;                          // Total moves made in game
-    MinimaxLogger logger;                     // Debugging/analysis logger
+    // MinimaxLogger logger;                     // Debugging/analysis logger
     std::vector<std::string> board_hist_;     // Recent board state hashes
 
     // ==================== Helper Methods ====================
@@ -1663,18 +1630,18 @@ class StudentAgent {
         // Base case 1: Reached depth limit
         if (depth <= 0) {
             double score = eval::basic_eval(board, side_, rows, cols, score_cols, board_hist_);
-            if (current_node) {
-                logger.exitNode(current_node, score);
-            }
+            // if (current_node) {
+            //     logger.exitNode(current_node, score);
+            // }
             return score;
         }
 
         // Base case 2: No legal moves (terminal state)
         if (moves.empty()) {
             double score = eval::basic_eval(board, side_, rows, cols, score_cols, board_hist_);
-            if (current_node) {
-                logger.exitNode(current_node, score);
-            }
+            // if (current_node) {
+            //     logger.exitNode(current_node, score);
+            // }
             return score;
         }
 
@@ -1760,13 +1727,13 @@ class StudentAgent {
                 }
             }
 
-            // Finalize logging
-            if (current_node) {
-                if (best_child) {
-                    logger.markBestChild(best_child);
-                }
-                logger.exitNode(current_node, best_score);
-            }
+            // // Finalize logging
+            // if (current_node) {
+            //     if (best_child) {
+            //         logger.markBestChild(best_child);
+            //     }
+            //     logger.exitNode(current_node, best_score);
+            // }
 
             return best_score;
 
@@ -1810,13 +1777,13 @@ class StudentAgent {
                 }
             }
 
-            // Finalize logging
-            if (current_node) {
-                if (best_child) {
-                    logger.markBestChild(best_child);
-                }
-                logger.exitNode(current_node, best_score);
-            }
+            // // Finalize logging
+            // if (current_node) {
+            //     if (best_child) {
+            //         logger.markBestChild(best_child);
+            //     }
+            //     logger.exitNode(current_node, best_score);
+            // }
 
             return best_score;
         }
