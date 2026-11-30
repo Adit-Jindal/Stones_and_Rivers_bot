@@ -2,6 +2,17 @@
 
 Multi-player web-based game server for the River and Stones assignment.
 
+## Overview
+
+This project implements an AI agent for **Stones and Rivers**, a strategy board game in which players move stones across the board and use the river network to navigate, position pieces, and reach scoring areas.
+
+The agent uses a **C++ heuristic evaluation function** to assess board positions and guide its decisions. Its evaluation considers factors such as stone advancement and positioning, access to scoring areas, river mobility and flow, and the formation of stones on the board.
+
+Rather than applying a fixed evaluation throughout the game, the agent uses **game-stage-dependent evaluation weights**, adapting the relative importance of these strategic factors as the game progresses.
+
+The project also includes the supporting Python game framework and the integration needed to run the C++ agent within the game environment.
+
+
 ## Quick Start
 
 ### 1. Start the Server
